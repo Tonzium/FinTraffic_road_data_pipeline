@@ -20,5 +20,5 @@ COPY . .
 EXPOSE 8888
 
 # run jupyterlab
-CMD ["jupyter", "lab", "--ip=0.0.0.0", "--allow-root", "--no-browser"]
+CMD ["uv", "run", "jupyter", "lab", "--ip=0.0.0.0", "--allow-root", "--no-browser"]
 
