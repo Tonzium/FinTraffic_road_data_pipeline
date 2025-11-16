@@ -4,7 +4,7 @@ Open-Meteo Historical Weather Ingestion (VT4 stations)
 ======================================================
 
 Päivitykset:
-- A-rakenne: data/bronze/weather_history/<YYYY>/<MM>/<DD>/<tms>.json
+- A-rakenne: data/staging/weather_history/<YYYY>/<MM>/<DD>/<tms>.json
 - Rate limit (0.2s)
 - Ei muita muutoksia
 
@@ -25,9 +25,9 @@ from pathlib import Path
 PROJECT_DIR = Path(__file__).resolve().parents[2]
 
 # A-rakenne: weather_history/YYYY/MM/DD/<tms>.json
-BRONZE_DIR  = PROJECT_DIR / "data" / "bronze" / "weather_history"
+STAGING_DIR  = PROJECT_DIR / "data" / "staging" / "weather_history"
 
-STATIONS_DIR = PROJECT_DIR / "data" / "bronze" / "stations"
+STATIONS_DIR = PROJECT_DIR / "data" / "staging" / "stations"
 
 # -------------------------
 # Open-Meteo API
@@ -121,7 +121,7 @@ def save_weather_json(payload, date_str, station):
     month = date_str[5:7]
     day = date_str[8:10]
 
-    outdir = BRONZE_DIR / year / month / day
+    outdir = STAGING_DIR / year / month / day
     outdir.mkdir(parents=True, exist_ok=True)
 
     outfile = outdir / f"{station['tmsNumber']}.json"

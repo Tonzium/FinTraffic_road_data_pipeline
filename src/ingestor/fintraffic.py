@@ -14,15 +14,15 @@ Tämä skripti hakee Fintrafficin tiepuolen avoimet datat:
     3) LAM-asemien metadata (sijainti, tmsNumber, nimi)
         endpoint: /tms/v1/stations
 
-Skripti tallentaa *kaikki vastaukset raakana* JSON-tiedostoiksi Bronze-kerrokseen:
+Skripti tallentaa *kaikki vastaukset raakana* JSON-tiedostoiksi Staging-kerrokseen:
 
-    data/bronze/lam/<YYYY-MM-DD>/lam_raw.json
-    data/bronze/roadweather/<YYYY-MM-DD>/roadweather_raw.json
-    data/bronze/stations/<YYYY-MM-DD>/stations_raw.json
+    data/staging/lam/<YYYY-MM-DD>/lam_raw.json
+    data/staging/roadweather/<YYYY-MM-DD>/roadweather_raw.json
+    data/staging/stations/<YYYY-MM-DD>/stations_raw.json
 
 Sprint 1 DoD:
 -------------
-- ingestion tuottaa raakadataa Bronze-kerrokseen
+- ingestion tuottaa raakadata staging-kerrokseen
 - uv-projekti toimii
 - README sisältää käynnistyskomennot
 
@@ -42,8 +42,8 @@ from pathlib import Path
 # --------------------------------------------------------------------
 PROJECT_DIR = Path(__file__).resolve().parents[2]
 
-# Bronze-kerroksen polku
-BRONZE_DIR = PROJECT_DIR / "data" / "bronze"
+# Staging-kerroksen polku
+STAGING_DIR = PROJECT_DIR / "data" / "staging"
 
 
 # --------------------------------------------------------------------
@@ -73,18 +73,18 @@ def fetch_json(path: str):
 
 
 # --------------------------------------------------------------------
-# Utility: raakadatantallennus Bronzeen
+# Utility: raakadatantallennus Stagingiin
 # --------------------------------------------------------------------
 def save_raw_json(data, resource: str, name: str):
     """
-    Tallentaa JSON-datan Bronze-kerrokseen päiväkohtaisen hakemiston alle.
+    Tallentaa JSON-datan staging-kerrokseen päiväkohtaisen hakemiston alle.
 
     Esim:
         save_raw_json(lam_data, "lam", "lam_raw")
-        → data/bronze/lam/2025-11-16/lam_raw.json
+        → data/staging/lam/2025-11-16/lam_raw.json
     """
     today = datetime.now(timezone.utc).strftime("%Y-%m-%d")
-    outdir = BRONZE_DIR / resource / today
+    outdir = STAGING_DIR / resource / today
     outdir.mkdir(parents=True, exist_ok=True)
 
     outfile = outdir / f"{name}.json"
@@ -100,7 +100,7 @@ def save_raw_json(data, resource: str, name: str):
 def main():
     """
     MVP: Hakee LAM-data, tiesäädata ja LAM-asemien metadata.
-    Kaikki tallennetaan raakana Bronzeen Sprint 1:n DoD:n mukaisesti.
+    Kaikki tallennetaan raakana stagingiin Sprint 1:n DoD:n mukaisesti.
     """
 
     # --- LAM-mittausdata ---

@@ -4,7 +4,7 @@ Fintraffic LAM History Ingest (VT4-filtered)
 ============================================
 
 Päivitykset:
-- A-rakenne: data/bronze/lam_history/<YYYY>/<MM>/<DD>/
+- A-rakenne: data/staging/lam_history/<YYYY>/<MM>/<DD>/
 - Rate limit: sleep(0.2) jokaisen aseman noudon välissä
 - Ei muita muutoksia
 
@@ -27,9 +27,9 @@ PROJECT_DIR = Path(__file__).resolve().parents[2]
 
 # Rakenne A:
 # lam_history/YYYY/MM/DD/lamraw_<tms>.csv
-BRONZE_DIR = PROJECT_DIR / "data" / "bronze" / "lam_history"
+STAGING_DIR = PROJECT_DIR / "data" / "staging" / "lam_history"
 
-STATIONS_DIR = PROJECT_DIR / "data" / "bronze" / "stations"
+STATIONS_DIR = PROJECT_DIR / "data" / "staging" / "stations"
 
 
 # --------------------------------------------------------------------
@@ -48,7 +48,7 @@ BASE = "https://tie.digitraffic.fi/api/tms/v1/history/raw"
 def load_stations():
     json_files = list(STATIONS_DIR.rglob("stations_raw*.json"))
     if not json_files:
-        raise FileNotFoundError("Stations JSON not found in data/bronze/stations")
+        raise FileNotFoundError("Stations JSON not found in data/staging/stations")
 
     latest = max(json_files)
     raw = json.loads(latest.read_text())
@@ -103,7 +103,7 @@ def ingest_day(date: datetime, stations: list[dict]):
     day = date.strftime("%d")
 
     # A-rakenne: YYYY/MM/DD/
-    outdir = BRONZE_DIR / year / month / day
+    outdir = STAGING_DIR / year / month / day
     outdir.mkdir(parents=True, exist_ok=True)
 
     year_short = int(date.strftime("%y"))
