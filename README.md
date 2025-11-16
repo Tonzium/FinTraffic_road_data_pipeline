@@ -38,6 +38,34 @@ Projektin katsotaan onnistuneen, kun seuraavat kriteerit täyttyvät:
 4. **Esityskriteerit**
    - Tiimi pystyy esittämään projektin toimivuuden ja demoamaan UI:n.
 
+
+   # Käyttöohjeet:
+   
+   Ingestiontools
+   
+   'fintraffic.py': 
+   ´´´
+   - Aja ingestion:
+
+    ´uv run src/ingestor/fintraffic.py´
+
+   - Valmiin datan pitäisi näkyä:
+
+    ´data/bronze/lam/2025-11-16/lam_raw.json´
+    ´data/bronze/roadweather/2025-11-16/roadweather_raw.json´
+    'data/bronze/stations/2025-11-16/stations_raw.json'
+    ´´´
+
+    'open_meteo.py':
+    ''' 
+    - Aja ingestion:
+
+    'uv run src/ingestor/open_meteo.py --start 2024-01-01 --end 2024-01-07'
+
+    - Valmiin datan pitäisi näkyä:
+
+      'data/lake/staging/open_meteo/ingestion_dt=2025-11-16/open_meteo_raw_2024-01-01_2024-01-07.json'
+
    # Projektin kansiorakenne(päivittyy, luonnos):
 
    project-root/
