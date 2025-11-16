@@ -1,0 +1,13 @@
+site_name: Projektiopinnot 2 - Koneoppiminen
+theme:
+  name: material
+
+nav:
+  - Home: index.md
+  - API Reference: api.md
+
+plugins:
+  - search
+  - mkdocstrings:
+      handlers:
+        python: {}

@@ -14,4 +14,6 @@ dependencies = [
     "polars>=1.35.2",
     "scikit-learn>=1.7.2",
     "pyarrow>=22.0.0",
+    "mkdocs>=1.6.1",
+    "mkdocs-material>=9.7.0",
 ]
