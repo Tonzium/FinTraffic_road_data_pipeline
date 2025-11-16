@@ -1,0 +1,43 @@
+version: '3.9'
+
+services:
+  app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: kone:latest
+    container_name: kone-nilviaeiset
+    ports:
+      - "8888:8888"                    # Jupyter Lab
+    volumes:
+      - .:/app                         # Koko projekti (koodi, data, config)
+      - ./data/bronze:/app/data/bronze # Pysyvä raakadata (ei häviä kontin mukana)
+    working_dir: /app
+    environment:
+      - PYTHONUNBUFFERED=1
+      - JUPYTER_ENABLE_LAB=yes
+    restart: unless-stopped
+    # Käynnistyskomento (sama kuin Dockerfile:ssa)
+    command: >
+      uv run jupyter lab
+      --ip=0.0.0.0
+      --port=8888
+      --allow-root
+      --no-browser
+      --ServerApp.token=''
+      --ServerApp.password=''
+
+
+# Käyttö: 
+
+# Ensimmäisellä kerralla (buildaa imagen)
+# docker compose up --build
+
+# Seuraavilla kerroilla (nopeampi)
+# docker compose up
+
+# Pysäytä
+#docker compose down
+
+# Poista kontti + image (jos haluat)
+# docker compose down --rmi all
