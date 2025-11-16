@@ -4,7 +4,13 @@ theme:
 
 nav:
   - Home: index.md
-  - API Reference: api.md
+  - Projektisuunnitelma: Projektisuunnitelma.md
+  - Sprint 1: Sprint_1.md
+  - Sprint 2: Sprint_2.md
+  - Sprint 3: Sprint_3.md
+  - Sprint 4: Sprint_4.md
+  - Sprint 5: Sprint_5.md
+  - Loppuraportti: Loppuraportti.md
 
 plugins:
   - search

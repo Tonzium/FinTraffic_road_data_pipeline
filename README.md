@@ -68,73 +68,73 @@ Projektin katsotaan onnistuneen, kun seuraavat kriteerit täyttyvät:
 
    # Projektin kansiorakenne(päivittyy, luonnos):
 
-   project-root/
-│
-├── README.md
-├── .env
-├── .gitignore
-├── pyproject.toml
-├── uv.lock
-├── Dockerfile
-├── docker-compose.yml
-│
-├── data/
-│   ├── lake/
-│   │   └── staging/            # Bronze RAW -data (Parquet)
-│   └── warehouse/
-│       └── fintraffic.duckdb   # DuckDB varasto
-│
-├── dbt/
-│   ├── dbt_project.yml
-│   ├── profiles.yml (EI gitissä!)
-│   ├── models/
-│   │   ├── bronze/
-│   │   │   ├── lam_raw.sql
-│   │   │   ├── roadweather_raw.sql
-│   │   │   └── messages_raw.sql
-│   │   ├── silver/
-│   │   │   ├── lam_observations.sql
-│   │   │   ├── road_surface.sql
-│   │   │   └── dim_station.sql
-│   │   ├── gold/
-│   │   │   ├── features_regression.sql
-│   │   │   ├── features_classification.sql
-│   │   │   ├── traffic_weather_joined.sql
-│   │   │   └── trend_aggregates.sql
-│   │   └── schema.yml          # dokumentaatio & testit
-│   │
-│   └── macros/                 # (jos tarvitset dbt-makroja)
-│
-├── src/
-│   ├── ingestor/
-│   │   ├── client.py           # API-yhteydet
-│   │   ├── fetch_lam.py        # LAM-data
-│   │   ├── fetch_weather.py    # tiesää-data
-│   │   ├── fetch_messages.py   # häiriöt
-│   │   ├── writer.py           # polars/parquet kirjoitus
-│   │   └── fintraffic.py       # CLI (Typer)
-│   │
-│   ├── etl/
-│   │   ├── update_data.sh      # dbt run/test + UI refresh
-│   │   └── clean_staging.py    # TTL-siivous
-│   │
-│   ├── ml/
-│   │   ├── baseline_regression.py
-│   │   ├── baseline_classification.py
-│   │   ├── model_utils.py      # scalerit, tokenizerit, yms.
-│   │   └── evaluate.py
-│   │
-│   └── app/
-│       ├── streamlit_app.py
-│       └── components/         # custom UI-komponentit jos tarpeen
-│
-├── notebooks/
-│   ├── eda.ipynb
-│   ├── rest_tutuksi.ipynb
-│   └── model_dev.ipynb
-│
-└── scripts/
-    ├── run_ingestion.sh        # wrapper
-    ├── run_dbt.sh
-    ├── run_streamlit.sh
-    └── run_all.sh              # koko pipeline
+project-root/  
+│  
+├── README.md  
+├── .env  
+├── .gitignore  
+├── pyproject.toml  
+├── uv.lock  
+├── Dockerfile  
+├── docker-compose.yml  
+│  
+├── data/  
+│   ├── lake/  
+│   │   └── staging/            # Bronze RAW -data (Parquet)  
+│   └── warehouse/  
+│       └── fintraffic.duckdb   # DuckDB varasto  
+│  
+├── dbt/  
+│   ├── dbt_project.yml  
+│   ├── profiles.yml (EI gitissä!)  
+│   ├── models/  
+│   │   ├── bronze/  
+│   │   │   ├── lam_raw.sql  
+│   │   │   ├── roadweather_raw.sql  
+│   │   │   └── messages_raw.sql  
+│   │   ├── silver/  
+│   │   │   ├── lam_observations.sql  
+│   │   │   ├── road_surface.sql  
+│   │   │   └── dim_station.sql  
+│   │   ├── gold/  
+│   │   │   ├── features_regression.sql  
+│   │   │   ├── features_classification.sql  
+│   │   │   ├── traffic_weather_joined.sql  
+│   │   │   └── trend_aggregates.sql  
+│   │   └── schema.yml          # dokumentaatio & testit  
+│   │  
+│   └── macros/                 # (jos tarvitset dbt-makroja)  
+│  
+├── src/  
+│   ├── ingestor/  
+│   │   ├── client.py           # API-yhteydet  
+│   │   ├── fetch_lam.py        # LAM-data  
+│   │   ├── fetch_weather.py    # tiesää-data  
+│   │   ├── fetch_messages.py   # häiriöt  
+│   │   ├── writer.py           # polars/parquet kirjoitus  
+│   │   └── fintraffic.py       # CLI (Typer)  
+│   │  
+│   ├── etl/  
+│   │   ├── update_data.sh      # dbt run/test + UI refresh  
+│   │   └── clean_staging.py    # TTL-siivous  
+│   │  
+│   ├── ml/  
+│   │   ├── baseline_regression.py  
+│   │   ├── baseline_classification.py  
+│   │   ├── model_utils.py      # scalerit, tokenizerit, yms.  
+│   │   └── evaluate.py  
+│   │  
+│   └── app/  
+│       ├── streamlit_app.py  
+│       └── components/         # custom UI-komponentit jos tarpeen  
+│  
+├── notebooks/  
+│   ├── eda.ipynb  
+│   ├── rest_tutuksi.ipynb  
+│   └── model_dev.ipynb  
+│  
+└── scripts/  
+    ├── run_ingestion.sh        # wrapper  
+    ├── run_dbt.sh  
+    ├── run_streamlit.sh  
+    └── run_all.sh              # koko pipeline  
