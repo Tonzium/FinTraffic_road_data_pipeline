@@ -5,7 +5,7 @@ FROM python:3.12
 WORKDIR /app
 
 # Install uv & jupyter
-RUN pip install --upgrade pip && pip install uv
+RUN pip install --upgrade pip && pip install uv && pip install matplotlib
 
 # get deps
 COPY pyproject.toml uv.lock* ./
@@ -21,4 +21,6 @@ EXPOSE 8888
 
 # run jupyterlab
 CMD ["uv", "run", "jupyter", "lab", "--ip=0.0.0.0", "--allow-root", "--no-browser"]
+
+
 
