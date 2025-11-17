@@ -5,9 +5,9 @@
 - Projektirakenne & README-perusta (**Toni**)  
 - Notebook REST-kokeilut + requests, API-hakujen testaus (**Heikki**)  
 - Ingestion tool `fintraffic.py` (LAM + tiesää, raakakirjoitus JSON-bytes) (**Heikki**)  
-- Ensimmäinen datasample (1–3 päivää) Bronze-lakeen (**Heikki**)  
+- Ensimmäinen datasample (1–3 päivää) stagingille (**Heikki**)  
 - Data-EDA luonnos notebookissa (**Jaakko**)  
-- **Definition of Done (S1)**: uv-projekti toimii, ingestion tuottaa raakadatan Bronze-kerrokseen, README sisältää käynnistyskomennot.
+- **Definition of Done (S1)**: uv-projekti toimii, ingestion tuottaa raakadatan staging tasolle, README sisältää käynnistyskomennot.
 
 ## Lisäksi:
 - Luoda ensimmäinen versio datan keruu- ja esikäsittelyputkesta.
@@ -21,7 +21,7 @@
 - Datan hakeminen tiedostojärjestelmästä polkujen perusteella.
 - Päiväkohtaisen LAM–sää-datan yhdistäminen.
 - Kuukauden tason yhdistetty analyysi.
-- Aikaleimojen normalisointi (UTC → local).
+- Aikaleimojen normalisointi (UTC -> local).
 - Monen aseman EDA-runko ja aggregointi.
 - Corr-suhteiden tarkastelu (nopeus vs. sää).
 - Ensimmäiset yhteenvedot asemien välisistä eroista.
@@ -38,16 +38,18 @@
 
 ---
 
-
 ### Tuotteen nykytila ja vaikutukset roadmapiin
 
-- Data pipeline kehitysversio on valmis.
-- Kuukausianalytiikka laajennettavissa seuraaviin kuukausiin.
-- Asema-analytiikan runko valmis → voidaan käyttää sääherkkien asemien tunnistukseen.
+- Data pipelinen ensimmäinen versio on valmis.
+- Datan hakeminen ja analytiikka skaalautuu.
+- Asema-analytiikan runko on valmis -> voidaan käyttää sääherkkien asemien tunnistukseen.
 - Roadmapille lisättiin:  
   - visualisointien automatisointi  
   - EDA:n standardointi  
   - puhdistuslogiikoiden tarkempi validointi
+
+---
+
 
 
 ---

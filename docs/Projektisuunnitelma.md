@@ -1,7 +1,6 @@
-# VERSIO 3.0 
-# **Projektisuunnitelma – Fintraffic: Liikennemäärien ja liukkauden ennustaminen**
+# **Projektisuunnitelma – Fintraffic: Liikennemäärien, liukkauden ja ajonopeuksien ennustaminen** (v3.0)
 
-Tämä versio integroi **Data-alustat 2025** -kurssin TODO-stepit meidän projektiin. Suurin poikkeama on, että **Evidence → Streamlit**. Lisäksi käytämme kurssin dev-praktiikoita (uv, dbt-duckdb, DuckDB UI, profiles.yml jne.).
+Olemme integroineet **Data-alustat 2025** -kurssin teemoja meidän projektiin. Käytämme esimerkiksi seuraavia kirjastoja ja data-alustoja; dbt-duckdb, DuckDB UI. Emme kuitenkaan aio käyttää BI-analytiikassa **Evidenceä** vaan sisällytämme mahdolliset BI-visualisaatiot **Streamlit** käyttöliittymään.
 
 ---
 
@@ -12,7 +11,7 @@ Hyödynnämme Fintrafficin avoimia rajapintoja (LAM, tiesää, liikennetiedottee
 2) Ajonopeuden lasku huonolla säällä 
 3) Jotain ekstraa
   
-Tulokset esitetään **Streamlit**-sovelluksessa. Työ tehdään **Scrumilla** (4 hengen tiimi), deadline **14.12.**.
+Tulokset esitetään **Streamlit**-sovelluksessa. Työssä hyödynnetään ketterän kehityksen viitekehystä **Scrumia** (4 hengen tiimi), projektin deadline **14.12.**. Roolit jaetaan aloituspalaverissa.
 
 ---
 
@@ -39,7 +38,7 @@ Ensivaiheessa otos 1–7 pv (MVP), sitten laajennus **VT4** + **Uusimaa**.
 ## 4. Aikataulu (sprintit, 1 viikko / sprintti)
 
 **Deadline: 14.12.**  
-Spritit ovat 1 viikon mittaisia (ma–su). Daily 15 min, Sprint Review + Retro sunnuntaina.
+Spritit ovat 1 viikon mittaisia (ma–su). Daily palaveri (15 min) toteutetaan discord chatin välityksellä, jossa jokainen kirjoittaa lyhyen selosteen omasta tekemisestään ja mahdollisista haasteistaan. Sprint Review + Retro palaveri pidetään sunnuntaisin klo 20.00-21.00.
 
 | Sprintti | Päivämäärät | Teema | Päätoimitukset |
 |---|---|---|---|
@@ -53,19 +52,19 @@ Spritit ovat 1 viikon mittaisia (ma–su). Daily 15 min, Sprint Review + Retro s
 
 ## 5. Hyväksyntäkriteerit (DoD)
 
-**Tekniset**  
-- DuckDB/dbt pipeline: **Bronze → Silver → Gold** valmis ja dokumentoitu (dbt docs lineage näkyy).  
+**Tekninen toteutus**  
+- DuckDB/dbt pipeline: **Bronze -> Silver -> Gold** valmis ja dokumentoitu (dbt docs lineage näkyy).  
 - Vähintään 2 mallia tuotannollisessa demokunnossa:  
   - **Liikennemäärä (regressio)**: MAE/RMSE raportoitu kahdella alueella (VT4 + Uusimaa).  
   - **Liukkaus / nopeuden lasku (luokittelu)**: F1 & ROC-AUC raportoitu.  
-- **Streamlit**: aseman/tieosuuden valinta, reaaliaikaisen otoksen näyttö, **15–60 min ennuste**, mallivertailu.
+- **Streamlit**: aseman/tieosuuden valinta, reaaliaikaisen otoksen näyttö, seuraavan **tunnin ennuste**, mallivertailu.
 
-**Toiminnalliset**  
+**Toiminnallinen toteutus**  
 - `update_data` (shell/py) päivittää varaston ja UI näyttää uudet luvut ilman manuaalista käsityötä.  
 - Kaikki mallit & taulut versionoitu Gitissä; README kertoo käynnistyskomennot.
 
-**Raportointi**  
-- PO:n loppuraportti, sprinttien muistiot (Review/Retro), arkkitehtuurikaavio, metriikkataulukot.
+**Dokumentaatio**  
+- Tuoteomistajan loppuraportti, sprinttien muistiot (Review/Retro), arkkitehtuurikaavio, metriikkataulukot.
 
 ---
 
@@ -81,13 +80,13 @@ Spritit ovat 1 viikon mittaisia (ma–su). Daily 15 min, Sprint Review + Retro s
   - `data/lake/*/*` (raakadata), `data/warehouse/warehouse.duckdb`  
   - `src/` (ingestor, utilit), `notebooks/`, `scripts/`, `dbt/`  
 - [ ] `.gitkeep` tyhjiin kansioihin, `data/lake/staging/` gitignoreen
-- [ ] README.md: arkkitehtuuri, käynnistys, vaatimukset
+- [x] README.md: arkkitehtuuri, käynnistys, vaatimukset
 
 ### 6.3 Ingestion 
 - [x] Notebook: `notebooks/rest_tutuksi.ipynb` (requests, testi-haut)  
-- [ ] **Ingestion tool**: `src/ingestor/fintraffic.py` (argparse)  
-  - [ ] LAM-endpointit → raakajonot (kirjoita **bytes** sellaisenaan Bronzen raaka-periaatteella)  
-  - [ ] Tiesää-endpointit → raakajonot  
+- [x] **Ingestion tool**: `src/ingestor/fintraffic.py` (argparse)  
+  - [x] LAM-endpointit → raakajonot (kirjoita **bytes** sellaisenaan Bronzen raaka-periaatteella)  
+  - [x] Tiesää-endpointit → raakajonot  
   - [ ] (Opt.) liikennetiedotteet  
 - [ ] Headerit & rate limitit (Digitraffic-User), virheenkäsittely & retry  
 - [ ] Ensimmäinen erä **1–7 pv** otos `data/lake/staging/...`

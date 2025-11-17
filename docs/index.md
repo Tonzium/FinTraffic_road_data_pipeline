@@ -2,11 +2,12 @@
 
 ## Nilviäiset ©
 
-[Ryhmäblogi](https://gitlab.dclabra.fi/wiki/0ycXuCyxQoW7alIlXTf9Pg?view)  
-[Clockify](https://app.clockify.me/dashboard)  
-[Linkkejä sivu](https://gitlab.dclabra.fi/wiki/FWWuz3EFQSqpz7uk7VzKlw?both)  
-[Projektisuunnitelma](https://gitlab.dclabra.fi/wiki/N5ZYwOzaTMeDH_WedGqchw?view)  
-[Gitlab](https://gitlab.dclabra.fi/ttm-projekti-2-ml-2025/nilviaiset)  
+<img src="images/Nilviaiset.png" width="50%">
+
+[Ryhmäblogi @ HedgeHoc](https://gitlab.dclabra.fi/wiki/0ycXuCyxQoW7alIlXTf9Pg?view)   
+[Projektisuunnitelma @ HedgeHoc](https://gitlab.dclabra.fi/wiki/N5ZYwOzaTMeDH_WedGqchw?view)  
+[Clockify Dashboard](https://app.clockify.me/dashboard)  
+[Gitlab Repository](https://gitlab.dclabra.fi/ttm-projekti-2-ml-2025/nilviaiset)  
 
 ---
 
