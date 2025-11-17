@@ -1,3 +1,16 @@
+# Ignore everything under data/
+data/*
+
+# BUT keep warehouse directory
+!data/warehouse/
+
+# Ignore everything inside warehouse
+data/warehouse/*
+
+# BUT keep the placeholder file
+!data/warehouse/.gitkeep
+
+
 # Created by https://www.toptal.com/developers/gitignore/api/windows,linux,macos,python,jupyternotebooks
 # Edit at https://www.toptal.com/developers/gitignore?templates=windows,linux,macos,python,jupyternotebooks
 
@@ -8,8 +21,6 @@
 .ipynb_checkpoints
 */.ipynb_checkpoints/*
 
-# no data to git
-data
 
 # IPython
 profile_default/
