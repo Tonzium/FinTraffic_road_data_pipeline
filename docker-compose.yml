@@ -12,6 +12,7 @@ services:
     volumes:
       - .:/app                         # Koko projekti (koodi, data, config)
       - ./data/bronze:/app/data/bronze # Pysyvä raakadata (ei häviä kontin mukana)
+      - /app/.venv        # tämä syntyy kontissa, mutta EI bind-mounttaa hostiin
     working_dir: /app
     environment:
       - PYTHONUNBUFFERED=1
