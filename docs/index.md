@@ -2,7 +2,7 @@
 
 ## Nilviäiset ©
 
-<embed src="images/Nilviaiset.png" width="400">
+<img src="images/Nilviaiset.png" width="400">
 
 [Ryhmäblogi @ HedgeHoc](https://gitlab.dclabra.fi/wiki/0ycXuCyxQoW7alIlXTf9Pg?view)   
 [Projektisuunnitelma @ HedgeHoc](https://gitlab.dclabra.fi/wiki/N5ZYwOzaTMeDH_WedGqchw?view)  
