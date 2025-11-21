@@ -26,3 +26,9 @@ uv run dbt run --project-dir dbt_warehouse --profiles-dir dbt_warehouse --select
 #### execute query
 uv run python dbt_warehouse/tests/test_queries.py  # sql query
 uv run python dbt_warehouse/tests/test_columns.py  # sql query for more detailed column info
+
+#### generate docs
+uv run dbt docs generate --project-dir dbt_warehouse --profiles-dir dbt_warehouse
+
+#### serve docs
+uv run dbt docs serve --project-dir dbt_warehouse --profiles-dir dbt_warehouse
