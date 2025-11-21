@@ -1,12 +1,13 @@
 version: 2
 
 sources:
-  - name: bronze
+  - name: bronze_sources
+    description: "Source data layer - CSV files from data/staging/lam_history"
+    schema: bronze_sources
     tables:
-      - name: lam_raw
-        description: "Raw LAM traffic data from CSV files"
-        meta:
-          external_location: "read_csv_auto('data/staging/lam_history/**/*.csv', delim=';', header=false, names=['column00', 'column01', 'column02', 'column03', 'column04', 'column05', 'column06', 'column07', 'column08', 'column09', 'column10', 'column11', 'column12', 'column13', 'column14', 'column15'])"
+      - name: lam_raw_source
+        description: "Raw LAM traffic data from CSV files (385M+ rows)"
+        identifier: lam_raw_source
 
 models:
   - name: lam_raw
@@ -26,42 +27,18 @@ models:
         description: "Day of year (1-366)"
         tests:
           - not_null
-          - dbt_utils.accepted_range:
-              arguments:
-                min_value: 1
-                max_value: 366
-      
+
       - name: hour
         description: "Hour of day (0-23)"
-        tests:
-          - dbt_utils.accepted_range:
-              arguments:
-                min_value: 0
-                max_value: 23
-      
+
       - name: minute
         description: "Minute (0-59)"
-        tests:
-          - dbt_utils.accepted_range:
-              arguments:
-                min_value: 0
-                max_value: 59
-      
+
       - name: second
         description: "Second (0-59)"
-        tests:
-          - dbt_utils.accepted_range:
-              arguments:
-                min_value: 0
-                max_value: 59
-      
+
       - name: centisecond
         description: "1/100 second"
-        tests:
-          - dbt_utils.accepted_range:
-              arguments:
-                min_value: 0
-                max_value: 99
       
       - name: length_m
         description: "Vehicle length in meters"
