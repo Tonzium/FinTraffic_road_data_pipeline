@@ -3,5 +3,6 @@ dbt_warehouse:
   outputs:
     dev:
       type: duckdb
-      path: '../data/warehouse/warehouse.duckdb'
-      schema: main
+      path: 'data/warehouse/warehouse.duckdb'
+      schema: bronze
+      threads: 4
