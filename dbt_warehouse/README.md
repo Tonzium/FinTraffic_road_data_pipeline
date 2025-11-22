@@ -17,18 +17,35 @@ Try running the following commands:
 
 ### Commands for dbt
 
-#### list available tables
+#### Debug and test connection
+uv run dbt debug --project-dir dbt_warehouse --profiles-dir dbt_warehouse
+
+#### List available models and sources
 uv run dbt list --project-dir dbt_warehouse --profiles-dir dbt_warehouse
+uv run dbt list --project-dir dbt_warehouse --profiles-dir dbt_warehouse --resource-type source
 
-#### run dbt and create duckdb file
+#### Run specific bronze models
 uv run dbt run --project-dir dbt_warehouse --profiles-dir dbt_warehouse --select lam_raw
+uv run dbt run --project-dir dbt_warehouse --profiles-dir dbt_warehouse --select weather_raw
+uv run dbt run --project-dir dbt_warehouse --profiles-dir dbt_warehouse --select stations_raw
 
-#### execute query
-uv run python dbt_warehouse/tests/test_queries.py  # sql query
-uv run python dbt_warehouse/tests/test_columns.py  # sql query for more detailed column info
+#### Run all bronze models
+uv run dbt run --project-dir dbt_warehouse --profiles-dir dbt_warehouse
 
-#### generate docs
+#### Run tests
+uv run dbt test --project-dir dbt_warehouse --profiles-dir dbt_warehouse
+uv run dbt test --project-dir dbt_warehouse --profiles-dir dbt_warehouse --select lam_raw
+uv run dbt test --project-dir dbt_warehouse --profiles-dir dbt_warehouse --select weather_raw
+uv run dbt test --project-dir dbt_warehouse --profiles-dir dbt_warehouse --select stations_raw
+
+#### Execute custom test queries
+uv run python dbt_warehouse/tests/test_queries.py
+uv run python dbt_warehouse/tests/test_columns.py
+
+#### Generate and serve documentation (with lineage graph)
 uv run dbt docs generate --project-dir dbt_warehouse --profiles-dir dbt_warehouse
-
-#### serve docs
 uv run dbt docs serve --project-dir dbt_warehouse --profiles-dir dbt_warehouse
+# Opens at http://localhost:8080 - click the blue graph icon to see data lineage
+
+#### Compile a model (useful for debugging SQL)
+uv run dbt compile --project-dir dbt_warehouse --profiles-dir dbt_warehouse --select lam_raw
