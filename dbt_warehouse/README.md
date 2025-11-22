@@ -28,6 +28,7 @@ uv run dbt list --project-dir dbt_warehouse --profiles-dir dbt_warehouse --resou
 uv run dbt run --project-dir dbt_warehouse --profiles-dir dbt_warehouse --select lam_raw
 uv run dbt run --project-dir dbt_warehouse --profiles-dir dbt_warehouse --select weather_raw
 uv run dbt run --project-dir dbt_warehouse --profiles-dir dbt_warehouse --select stations_raw
+uv run dbt run --project-dir dbt_warehouse --profiles-dir dbt_warehouse --select holidays_raw
 
 #### Run all bronze models
 uv run dbt run --project-dir dbt_warehouse --profiles-dir dbt_warehouse
@@ -37,6 +38,7 @@ uv run dbt test --project-dir dbt_warehouse --profiles-dir dbt_warehouse
 uv run dbt test --project-dir dbt_warehouse --profiles-dir dbt_warehouse --select lam_raw
 uv run dbt test --project-dir dbt_warehouse --profiles-dir dbt_warehouse --select weather_raw
 uv run dbt test --project-dir dbt_warehouse --profiles-dir dbt_warehouse --select stations_raw
+uv run dbt test --project-dir dbt_warehouse --profiles-dir dbt_warehouse --select holidays_raw
 
 #### Execute custom test queries
 uv run python dbt_warehouse/tests/test_queries.py
