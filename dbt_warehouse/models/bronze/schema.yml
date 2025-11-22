@@ -1,9 +1,9 @@
 version: 2
 
 sources:
-  - name: bronze_sources
+  - name: staging
     description: "Source data layer - CSV/JSON files from data/staging/"
-    schema: bronze_sources
+    schema: staging
     tables:
       - name: lam_raw_source
         description: "Raw LAM traffic data from CSV files (385M+ rows)"
@@ -16,6 +16,10 @@ sources:
       - name: stations_raw_source
         description: "TMS station metadata from Fintraffic GeoJSON (521 stations)"
         identifier: stations_raw_source
+
+      - name: holidays_raw_source
+        description: "Finnish public holidays from Nager.Date API JSON files (30 holidays)"
+        identifier: holidays_raw_source
 
 models:
   - name: lam_raw
@@ -234,3 +238,48 @@ models:
 
       - name: road_type
         description: "Road type prefix (vt, kt, st for highway types)"
+
+  - name: holidays_raw
+    description: "Finnish public holidays for feature engineering (holiday/weekend effects on traffic)"
+    columns:
+      - name: holiday_date
+        description: "Date of the public holiday (YYYY-MM-DD)"
+        tests:
+          - not_null
+          - unique
+
+      - name: local_name_finnish
+        description: "Finnish name of the holiday (e.g., Uudenvuodenpäivä)"
+        tests:
+          - not_null
+
+      - name: name_english
+        description: "English name of the holiday (e.g., New Year's Day)"
+        tests:
+          - not_null
+
+      - name: country_code
+        description: "Country code (always 'FI' for Finland)"
+        tests:
+          - not_null
+          - accepted_values:
+              values: ['FI']
+
+      - name: is_fixed_date
+        description: "Whether the holiday falls on the same date every year"
+        tests:
+          - not_null
+
+      - name: is_nationwide
+        description: "Whether the holiday is observed nationwide"
+        tests:
+          - not_null
+
+      - name: counties
+        description: "Specific counties if holiday is regional (null for nationwide)"
+
+      - name: launch_year
+        description: "Year the holiday was first observed (if applicable)"
+
+      - name: holiday_types
+        description: "Array of holiday types (e.g., ['Public'])"
