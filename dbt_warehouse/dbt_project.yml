@@ -1,7 +1,5 @@
 
-# Name your project! Project names should contain only lowercase characters
-# and underscores. A good package name should reflect your organization's
-# name or the intended use of these models
+# Project names should contain only lowercase characters and underscores.
 name: 'dbt_warehouse'
 version: '1.0.0'
 
@@ -31,11 +29,7 @@ clean-targets:         # directories to be removed by `dbt clean`
 # files using the `{{ config(...) }}` macro.
 models:
   dbt_warehouse:
-    # Config indicated by + and applies to all files under models/example/
-    example:
-      +materialized: view
     bronze:
       +materialized: table
-      +schema: bronze
 
     # silver and gold comes here later ..
