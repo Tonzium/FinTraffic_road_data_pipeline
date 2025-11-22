@@ -13,7 +13,7 @@ columns_df = conn.execute("""
         data_type,
         is_nullable
     FROM information_schema.columns 
-    WHERE table_schema = 'bronze_bronze' 
+    WHERE table_schema = 'bronze' 
       AND table_name = 'lam_raw'
     ORDER BY ordinal_position
 """).fetchdf()
@@ -24,14 +24,14 @@ print(columns_df.to_string(index=False))
 print('\n' + '='*60)
 print('SAMPLE DATA')
 print('='*60)
-print(conn.execute('SELECT * FROM bronze_bronze.lam_raw LIMIT 5').fetchdf())
+print(conn.execute('SELECT * FROM bronze.lam_raw LIMIT 5').fetchdf())
 
 print('\n' + '='*60)
 print('DATA STATISTICS')
 print('='*60)
-print(f'Total rows: {conn.execute("SELECT COUNT(*) FROM bronze_bronze.lam_raw").fetchone()[0]:,}')
-print(f'Unique TMS points: {conn.execute("SELECT COUNT(DISTINCT tms_point_id) FROM bronze_bronze.lam_raw").fetchone()[0]}')
-print(f'Date range: {conn.execute("SELECT MIN(year) as min_year, MAX(year) as max_year FROM bronze_bronze.lam_raw").fetchone()}')
+print(f'Total rows: {conn.execute("SELECT COUNT(*) FROM bronze.lam_raw").fetchone()[0]:,}')
+print(f'Unique TMS points: {conn.execute("SELECT COUNT(DISTINCT tms_point_id) FROM bronze.lam_raw").fetchone()[0]}')
+print(f'Date range: {conn.execute("SELECT MIN(year) as min_year, MAX(year) as max_year FROM bronze.lam_raw").fetchone()}')
 
 print('\n' + '='*60)
 print('COLUMN SUMMARY STATISTICS')
@@ -47,7 +47,7 @@ for col in columns_df['column_name']:
                 COUNT(DISTINCT {col}) as unique_values,
                 MIN({col}) as min_value,
                 MAX({col}) as max_value
-            FROM bronze_bronze.lam_raw
+            FROM bronze.lam_raw
         """).fetchone()
         print(f'  Count: {stats[0]:,}')
         print(f'  Unique: {stats[1]:,}')
