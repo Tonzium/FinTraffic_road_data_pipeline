@@ -18,7 +18,7 @@ Skripti tallentaa *kaikki vastaukset raakana* JSON-tiedostoiksi Staging-kerrokse
 
     data/staging/lam/<YYYY-MM-DD>/lam_raw.json
     data/staging/roadweather/<YYYY-MM-DD>/roadweather_raw.json
-    data/staging/stations/<YYYY-MM-DD>/stations_raw.json
+    data/staging/stations/stations_raw.json (reference data, no date folder)
 
 Sprint 1 DoD:
 -------------
@@ -75,16 +75,30 @@ def fetch_json(path: str):
 # --------------------------------------------------------------------
 # Utility: raakadatantallennus Stagingiin
 # --------------------------------------------------------------------
-def save_raw_json(data, resource: str, name: str):
+def save_raw_json(data, resource: str, name: str, use_date_folder: bool = True):
     """
-    Tallentaa JSON-datan staging-kerrokseen päiväkohtaisen hakemiston alle.
+    Tallentaa JSON-datan staging-kerrokseen.
+
+    Args:
+        data: JSON data to save
+        resource: Resource type (lam, roadweather, stations)
+        name: Filename without extension
+        use_date_folder: If True, creates date folder (for time-series data).
+                        If False, saves directly (for reference data).
 
     Esim:
         save_raw_json(lam_data, "lam", "lam_raw")
         → data/staging/lam/2025-11-16/lam_raw.json
+
+        save_raw_json(stations_data, "stations", "stations_raw", use_date_folder=False)
+        → data/staging/stations/stations_raw.json
     """
-    today = datetime.now(timezone.utc).strftime("%Y-%m-%d")
-    outdir = STAGING_DIR / resource / today
+    if use_date_folder:
+        today = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+        outdir = STAGING_DIR / resource / today
+    else:
+        outdir = STAGING_DIR / resource
+
     outdir.mkdir(parents=True, exist_ok=True)
 
     outfile = outdir / f"{name}.json"
@@ -113,10 +127,10 @@ def main():
     roadweather = fetch_json("/weather/v1/stations")
     save_raw_json(roadweather, "roadweather", "roadweather_raw")
 
-    # --- LAM-asemien metadata ---
+    # --- LAM-asemien metadata (reference data, no date folder) ---
     print("Haetaan LAM-asemien metadataa…")
     stations = fetch_json("/tms/v1/stations")
-    save_raw_json(stations, "stations", "stations_raw")
+    save_raw_json(stations, "stations", "stations_raw", use_date_folder=False)
 
     print("\n[OK] Fintraffic ingestion (Sprint 1) suoritettu onnistuneesti.")
 
