@@ -2,12 +2,20 @@ version: 2
 
 sources:
   - name: bronze_sources
-    description: "Source data layer - CSV files from data/staging/lam_history"
+    description: "Source data layer - CSV/JSON files from data/staging/"
     schema: bronze_sources
     tables:
       - name: lam_raw_source
         description: "Raw LAM traffic data from CSV files (385M+ rows)"
         identifier: lam_raw_source
+
+      - name: weather_raw_source
+        description: "Raw weather data from Open-Meteo JSON files (177k+ hourly measurements)"
+        identifier: weather_raw_source
+
+      - name: stations_raw_source
+        description: "TMS station metadata from Fintraffic GeoJSON (521 stations)"
+        identifier: stations_raw_source
 
 models:
   - name: lam_raw
@@ -69,3 +77,160 @@ models:
       
       - name: queue_start
         description: "Queue start indicator (technical field)"
+
+  - name: weather_raw
+    description: "Weather data from Open-Meteo API with hourly measurements"
+    columns:
+      - name: tms_number
+        description: "Traffic Measurement System station number"
+        tests:
+          - not_null
+
+      - name: station_name
+        description: "Station name (e.g., vt4_Jakomäki)"
+        tests:
+          - not_null
+
+      - name: station_latitude
+        description: "TMS station latitude coordinate"
+        tests:
+          - not_null
+
+      - name: station_longitude
+        description: "TMS station longitude coordinate"
+        tests:
+          - not_null
+
+      - name: open_meteo_latitude
+        description: "Open-Meteo data point latitude (may differ from station)"
+
+      - name: open_meteo_longitude
+        description: "Open-Meteo data point longitude (may differ from station)"
+
+      - name: elevation
+        description: "Elevation above sea level in meters"
+
+      - name: timezone
+        description: "Timezone for measurements (GMT)"
+
+      - name: measurement_date
+        description: "Date of measurement (YYYY-MM-DD)"
+        tests:
+          - not_null
+
+      - name: measurement_time
+        description: "Timestamp of measurement (ISO8601 format)"
+        tests:
+          - not_null
+
+      - name: temperature_2m
+        description: "Air temperature at 2m height (°C)"
+
+      - name: dewpoint_2m
+        description: "Dew point temperature at 2m height (°C)"
+
+      - name: apparent_temperature
+        description: "Feels-like temperature considering wind and humidity (°C)"
+
+      - name: relative_humidity_2m
+        description: "Relative humidity at 2m height (%)"
+
+      - name: precipitation
+        description: "Total precipitation including rain and snow (mm)"
+
+      - name: rain
+        description: "Liquid rain amount (mm)"
+
+      - name: snowfall
+        description: "Snowfall amount (cm)"
+
+      - name: snow_depth
+        description: "Snow depth on ground (m)"
+
+      - name: surface_pressure
+        description: "Atmospheric surface pressure (hPa)"
+
+      - name: cloud_cover
+        description: "Total cloud cover (%)"
+
+      - name: cloud_cover_low
+        description: "Low-level cloud cover (%)"
+
+      - name: cloud_cover_mid
+        description: "Mid-level cloud cover (%)"
+
+      - name: cloud_cover_high
+        description: "High-level cloud cover (%)"
+
+      - name: shortwave_radiation
+        description: "Shortwave solar radiation at surface (W/m²)"
+
+      - name: direct_radiation
+        description: "Direct solar radiation (W/m²)"
+
+      - name: diffuse_radiation
+        description: "Diffuse solar radiation (W/m²)"
+
+      - name: wind_speed_10m
+        description: "Wind speed at 10m height (km/h)"
+
+      - name: wind_direction_10m
+        description: "Wind direction at 10m height (degrees, 0-360°)"
+
+      - name: wind_gusts_10m
+        description: "Maximum wind gust speed at 10m height (km/h)"
+
+  - name: stations_raw
+    description: "TMS station metadata for filtering and geographic joins"
+    columns:
+      - name: station_id
+        description: "Unique station identifier"
+        tests:
+          - not_null
+          - unique
+
+      - name: tms_number
+        description: "Traffic Measurement System station number"
+        tests:
+          - not_null
+          - unique
+
+      - name: station_name
+        description: "Station name (e.g., vt4_Jakomäki for Highway 4)"
+        tests:
+          - not_null
+
+      - name: longitude
+        description: "Station longitude coordinate (WGS84)"
+        tests:
+          - not_null
+
+      - name: latitude
+        description: "Station latitude coordinate (WGS84)"
+        tests:
+          - not_null
+
+      - name: elevation
+        description: "Station elevation above sea level (meters)"
+
+      - name: bearing
+        description: "Direction of traffic measurement (degrees, 0-360)"
+
+      - name: collection_status
+        description: "Data collection status (GATHERING, REMOVED_TEMPORARILY, etc.)"
+        tests:
+          - not_null
+
+      - name: state
+        description: "Operational state (OK, OK_FAULT_DOUBT_CANCELLED, etc.)"
+
+      - name: data_updated_time
+        description: "Last update timestamp for station metadata"
+
+      - name: is_highway_4
+        description: "Boolean flag: TRUE if station is on Highway 4 (vt4)"
+        tests:
+          - not_null
+
+      - name: road_type
+        description: "Road type prefix (vt, kt, st for highway types)"
