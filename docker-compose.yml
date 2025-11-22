@@ -1,5 +1,3 @@
-version: '3.9'
-
 services:
   app:
     build:
@@ -9,15 +7,18 @@ services:
     container_name: kone-nilviaeiset
     ports:
       - "8888:8888"                    # Jupyter Lab
+      - "8080:8080"                    # dbt docs serve
     volumes:
       - .:/app                         # Koko projekti (koodi, data, config)
-      - ./data/bronze:/app/data/bronze # Pysyvä raakadata (ei häviä kontin mukana)
-      - /app/.venv        # tämä syntyy kontissa, mutta EI bind-mounttaa hostiin
+      - ./data:/app/data               # Data-kansio (sisältää bronze, staging, warehouse)
+      - /app/.venv                     # tämä syntyy kontissa, mutta EI bind-mounttaa hostiin
     working_dir: /app
     environment:
       - PYTHONUNBUFFERED=1
       - JUPYTER_ENABLE_LAB=yes
     restart: unless-stopped
+    stdin_open: true                   # Mahdollistaa interaktiivisen käytön
+    tty: true                          # Mahdollistaa interaktiivisen käytön
     # Käynnistyskomento (sama kuin Dockerfile:ssa)
     command: >
       uv run jupyter lab
@@ -29,16 +30,48 @@ services:
       --ServerApp.password=''
 
 
-# Käyttö: 
+# ============================================================================
+# KÄYTTÖOHJEET
+# ============================================================================
 
-# Ensimmäisellä kerralla (buildaa imagen)
-# docker compose up --build
+# 1. KÄYNNISTYS
+# -------------
+# Ensimmäisellä kerralla (buildaa imagen):
+#   docker compose up --build
+#
+# Seuraavilla kerroilla (nopeampi):
+#   docker compose up -d
+#
+# Jupyter Lab: http://localhost:8888
+# dbt docs:    http://localhost:8080
 
-# Seuraavilla kerroilla (nopeampi)
-# docker compose up
+# 2. KOMENTO-RIVI KÄYTTÖ (CLI)
+# -----------------------------
+# Aja komentoja kontin sisällä:
+#   docker compose exec app <komento>
+#
+# Esimerkkejä:
+#   docker compose exec app uv run dbt list --project-dir dbt_warehouse --profiles-dir dbt_warehouse
+#   docker compose exec app uv run dbt run --project-dir dbt_warehouse --profiles-dir dbt_warehouse
+#   docker compose exec app uv run dbt docs generate --project-dir dbt_warehouse --profiles-dir dbt_warehouse
+#   docker compose exec app uv run dbt docs serve --project-dir dbt_warehouse --profiles-dir dbt_warehouse --port 8080
+#   docker compose exec app uv run python dbt_warehouse/tests/test_queries.py
+#   docker compose exec app uv run src/ingestor/fintraffic.py
+#
+# Avaa interaktiivinen bash-sessio:
+#   docker compose exec app bash
 
-# Pysäytä
-#docker compose down
+# 3. KERTALUONTOISET KOMENNOT (ilman käynnissä olevaa konttia)
+# -------------------------------------------------------------
+#   docker compose run --rm app <komento>
 
-# Poista kontti + image (jos haluat)
-# docker compose down --rmi all
+# 4. PYSÄYTYS JA SIIVOUS
+# ----------------------
+# Pysäytä:
+#   docker compose down
+#
+# Poista kontti + image:
+#   docker compose down --rmi all
+#
+# Poista myös volume (.venv):
+#   docker compose down -v
