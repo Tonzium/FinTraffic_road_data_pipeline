@@ -1,7 +1,6 @@
 {{
     config(
-        materialized='table',
-        schema='bronze'
+        materialized='table'
     )
 }}
 
@@ -59,4 +58,4 @@ SELECT
     wind_direction_10m,
     wind_gusts_10m
 
-FROM {{ source('bronze_sources', 'weather_raw_source') }}
+FROM {{ source('staging', 'weather_raw_source') }}

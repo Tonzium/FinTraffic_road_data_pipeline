@@ -1,7 +1,6 @@
 {{
     config(
-        materialized='table',
-        schema='bronze'
+        materialized='table'
     )
 }}
 
@@ -38,4 +37,4 @@ SELECT
         ELSE NULL
     END AS road_type
 
-FROM {{ source('bronze_sources', 'stations_raw_source') }}
+FROM {{ source('staging', 'stations_raw_source') }}

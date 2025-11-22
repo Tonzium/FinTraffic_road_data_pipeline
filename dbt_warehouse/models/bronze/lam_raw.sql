@@ -19,4 +19,4 @@ SELECT
     column13 AS total_time,
     column14 AS time_interval,
     column15 AS queue_start
-FROM {{ source('bronze_sources', 'lam_raw_source') }}
+FROM {{ source('staging', 'lam_raw_source') }}
