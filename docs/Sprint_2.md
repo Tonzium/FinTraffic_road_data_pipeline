@@ -23,9 +23,9 @@
 
 ### Mitä suunniteltiin vs. mitä toteutui
 
-**Suunniteltu:** LAM- ja roadweather-bronze-mallit, peruskonfiguraatio.
+**Suunniteltu:** dbt:n konfiguraatio, LAM- ja roadweather-bronze-mallit, EDA:n täydennys.
 
-**Toteutunut:** LAM, weather, stations JA holidays bronze-mallit + puhdas skeemarakenne + kattava dokumentaatio. Tehtiin enemmän kuin suunniteltu - lisättiin asemametadata ja pyhäpäivädata feature engineeringiä varten.
+**Toteutunut:** dbt:n konfiguraatio, LAM, weather, stations JA holidays bronze-mallit + puhdas skeemarakenne + kattava dokumentaatio. Tehtiin enemmän kuin suunniteltu - lisättiin asemametadata ja pyhäpäivädata feature engineeringiä varten. EDA:ta täydennetty mm. asemien välisien välimatkojen visualisointi.
 
 ---
 
@@ -38,21 +38,24 @@ Bronze-kerros valmis ja laajempi kuin suunniteltu. Seuraava sprintti voi keskitt
 ## Sprint Retrospective
 
 ### Mikä toimi hyvin?
-
+- Toni toimitti tällä viikolla enemmän kuin pyydettiin.
+- Tehtävien jako, ja ajoituksen miettiminen.
 ---
 
 ### Mikä ei toiminut?
 - Ensimmäiset esimerkkimallit my_frist_dbt_model.sql ja my_second_dbt_model.sql aiheutti vähän ongelmaa kun ne varasivat bronzen nimenä ja piti tapella virheiden kanssa ja lopulta nimetä bronze_bronze ja vielä lopuksi tajusin mikä oli ongelma ja nimetä uudelleen. Samalla sain nimettyä staging.
 - lam_raw datan ajaminen kestää hetken koska 385 miljoonaa riviä. Kuitenki alle 10min.
+- Poikkeukset kansiorakenteissa, toisen tekemä koodi ei pathien puolesta välttämättä toiminut toisella.
 ---
 
 ### Parannusehdotukset
-
+- Poikkeukset kansiorakenteissa, pitänee korjata kerralla toimivaksi dockerilla ja git push. Sitten git pull kaikille.
 
 ---
 
 ### Tiimin fiilis sprintin jälkeen
-
+- Hyvä fiilis 
 ---
 
 ### Yhteenveto
+- Pääsimme sprintin tavoitteisiin, ja kenties niistä yli. Muutamia havaintoja kehitettävistä asioista ja tulevan sprintin lisäissueista.
