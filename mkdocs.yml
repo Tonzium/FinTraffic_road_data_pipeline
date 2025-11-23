@@ -26,6 +26,7 @@ theme:
 
 nav:
   - Home: index.md
+  - Hyödylliset komennot: komennot.md
   - Projektisuunnitelma: Projektisuunnitelma.md
   - Projekti selostus: Projekti-selostus.md
   - Sprint 1: Sprint_1.md
