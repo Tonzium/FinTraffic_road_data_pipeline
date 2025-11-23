@@ -5,8 +5,26 @@
 }}
 
 -- Bronze layer for TMS station metadata
--- Source: JSON files in data/staging/stations/
+-- Source: GeoJSON file in data/staging/stations/
 -- Each row represents one traffic measurement station with its location and properties
+
+WITH raw_stations_json AS (
+    SELECT
+        (feature ->> '$.id') AS station_id,
+        ((feature -> '$.properties') ->> '$.tmsNumber') AS tms_number,
+        ((feature -> '$.properties') ->> '$.name') AS station_name,
+        (((feature -> '$.geometry') -> '$.coordinates') ->> '$[0]') AS longitude,
+        (((feature -> '$.geometry') -> '$.coordinates') ->> '$[1]') AS latitude,
+        (((feature -> '$.geometry') -> '$.coordinates') ->> '$[2]') AS elevation,
+        ((feature -> '$.properties') ->> '$.bearing') AS bearing,
+        ((feature -> '$.properties') ->> '$.collectionStatus') AS collection_status,
+        ((feature -> '$.properties') ->> '$.state') AS state,
+        ((feature -> '$.properties') ->> '$.dataUpdatedTime') AS data_updated_time
+    FROM (
+        SELECT UNNEST(features) AS feature
+        FROM read_json_auto('data/staging/stations/stations_raw.json')
+    )
+)
 
 SELECT
     CAST(station_id AS INTEGER) AS station_id,
@@ -37,4 +55,4 @@ SELECT
         ELSE NULL
     END AS road_type
 
-FROM {{ source('staging', 'stations_raw_source') }}
+FROM raw_stations_json

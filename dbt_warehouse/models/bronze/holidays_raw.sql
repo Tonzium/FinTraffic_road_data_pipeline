@@ -8,6 +8,20 @@
 -- Source: JSON files in data/staging/holiday/
 -- Each row represents one public holiday in Finland
 
+WITH raw_json AS (
+    SELECT
+        date,
+        localName AS local_name,
+        name,
+        countryCode AS country_code,
+        fixed,
+        global,
+        counties,
+        launchYear AS launch_year,
+        types
+    FROM read_json_auto('data/staging/holiday/*.json')
+)
+
 SELECT
     -- Holiday date and names
     CAST(date AS DATE) AS holiday_date,
@@ -28,4 +42,4 @@ SELECT
     -- Holiday type (array of strings, e.g., ['Public'])
     types AS holiday_types
 
-FROM {{ source('staging', 'holidays_raw_source') }}
+FROM raw_json
