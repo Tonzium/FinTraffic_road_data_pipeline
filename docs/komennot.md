@@ -39,12 +39,12 @@ docker compose exec app uv run src/ingestor/fintraffic.py
 
 #### Open-Meteo säähistoria (määritä aikaväli)
 ```bash
-docker compose exec app uv run src/ingestor/open_meteo.py --start 2024-01-01 --end 2024-12-31
+docker compose exec app uv run src/ingestor/weather_history1.py --start 2023-01-01 --end 2023-12-31
 ```
 
-#### LAM data
+#### LAM data (määritä aikaväli)
 ```bash
-docker compose exec app uv run src/ingestor/weather_history.py
+docker compose exec app uv run src/ingestor/fintraffichistory.py --start 2023-01-01 --end 2023-01-03
 ```
 
 #### Juhlapyhät

@@ -31,7 +31,7 @@ HUOM:
 - Käyttöehdot: https://open-meteo.com/en/terms
 
 Käyttö:
-    uv run src/ingestor/weather_history.py --start 2023-01-01 --end 2023-12-31
+    uv run src/ingestor/weather_history1.py --start 2023-01-01 --end 2023-12-31
 """
 
 import argparse
