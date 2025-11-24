@@ -18,18 +18,19 @@ Lähdettiin toteuttamaan projektisuunnitelmaa, joka oli siis liikenteen määrä
 
 Projektissa päätettiin, että keskitytään valtatie 4 tutkimukseen. Koodit ovat kuitenkin skaalautuvia, joten hakuja voi laajentaa halutessaan.
 
-Datan louhinta sivustot:
-https://tie.digitraffic.fi/swagger/
-https://open-meteo.com/
+Datan louhinta sivustot:  
+https://tie.digitraffic.fi/swagger/  
+https://open-meteo.com/  
 
 
 ### 1) Fintrafficin data
 
-Haimme valtatie 4 varrella olevat mittausasemat:
-- koordinaatit
-- nimet
+Haimme valtatie 4 varrella olevat mittausasemat:  
+- koordinaatit  
+- nimet  
 
-Haimme mittausasemilta:
+Haimme mittausasemilta:  
+```bash
    1.  tms point id
    2.  year (last 2 digits)
    3.  ordinal date (1–366)
@@ -46,13 +47,14 @@ Haimme mittausasemilta:
    14. total time (technical)
    15. time interval (technical)
    16. queue start (technical)
+```
 
 Huomasimme, että tiesään historiadataa ei saanut kuin yhden vuorokauden ajalta -> jouduttiin muuttamaan arkkitehtuuria ja datalähteitä uudelleen.
 
 ### 2) Säädata Open-Meteosta
 
-Käytimme Open-Meteo API:a keräämään seuraavat datapisteet:
-
+Käytimme Open-Meteo API:a keräämään seuraavat datapisteet:  
+```bash
 1. temperature_2m  
 Ilman lämpötila 2 m korkeudella (°C)
 2. relative_humidity_2m  
@@ -91,21 +93,21 @@ Tuulen nopeus 10 m korkeudelta (m/s)
 Tuulen suunta (astetta, 0–360°)
 19. wind_gusts_10m  
 Puuskatuulen maksimiarvo 10 m korkeudelta (m/s) 
-
-Data yhdistettiin liikennemittausdatan kanssa.
-Yhdistelyssä hyödynnettiin koordinaatteja.
+```
+Data yhdistettiin liikennemittausdatan kanssa.  
+Yhdistelyssä hyödynnettiin koordinaatteja.  
 
 ---
 
 ## 4. Arkkitehtuuri
 
-Projektiarkkitehtuurin ensimmäinen luonnos:
-![Arkkitehtuuri](images/versio1.png)
+Projektiarkkitehtuurin ensimmäinen luonnos:  
+![Arkkitehtuuri](images/versio2.png)
 
 ## 5. EDA (Exploratory Data Analysis)
 
 Tutkimme datan rakennetta, laatua ja jakaumia JupyterLabissa.  
-Tässä kohtaa käytimme visualisointeja: ajoneuvovirtoja, nopeusjakaumia, tuntikohtaisia trendejä ja sääriippuvuuksia.
+Tässä kohtaa käytimme visualisointeja: ajoneuvovirtoja, nopeusjakaumia, tuntikohtaisia trendejä ja sääriippuvuuksia.  
 
 **Lisättävät kuvat (vaihda omiin tiedostoihisi myöhemmin):**
 
