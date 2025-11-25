@@ -114,14 +114,20 @@ Tässä kohtaa käytimme visualisointeja: ajoneuvovirtoja, nopeusjakaumia, tunti
 Nopeusjakauma
 ![Nopeusjakauma](images/Nopeusjakauma.png)
 
-Ajomäärät-päivinä
+Aseman keskinopeus
+![Aseman-keskinopeus](images/Aseman-keskinopeus.png)
+
+Ajomäärät päivinä
 ![Ajomäärät-päivinä](images/Ajomäärät-päivinä.png)
 
-Ajomäärät-tunteina
+Ajomäärät tunteina
 ![Ajomäärät-tunteina](images/Ajomäärät-tunteina.png)
 
-Ajonopeus-sää
+Ajonopeus sää
 ![Ajonopeus-sää](images/Ajonopeus-sää.png)
+
+Asemien liikennemäärä ja keskinopeus korrelaatio heatmap
+![Aseman-keskinopeus](images/Asemien-liikennemäärä-ja-keskinopeus-heatmap.png)
 
 ---
 
