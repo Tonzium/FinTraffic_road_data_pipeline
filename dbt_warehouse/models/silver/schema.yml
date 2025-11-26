@@ -1,0 +1,123 @@
+version: 2
+
+models:
+  - name: traffic_hourly
+    description: "Hourly aggregated traffic data per station / direction / lane / vehicle class"
+    columns:
+      - name: station_id
+        description: "TMS station identifier"
+        tests:
+          - not_null
+      - name: direction
+        description: "Traffic direction (1 or 2)"
+        tests:
+          - not_null
+      - name: lane
+        description: "Lane number"
+        tests:
+          - not_null
+      - name: vehicle_class
+        description: "Vehicle class code"
+        tests:
+          - not_null
+      - name: ts_hour
+        description: "Hour bucket (timestamp truncated to hour)"
+        tests:
+          - not_null
+      - name: vehicle_count
+        description: "Number of vehicles in this hour bucket"
+        tests:
+          - not_null
+      - name: avg_speed
+        description: "Average speed of all vehicles (km/h)"
+      - name: median_speed
+        description: "Median speed (50th percentile, km/h)"
+      - name: p85_speed
+        description: "85th percentile speed (km/h)"
+      - name: min_speed
+        description: "Minimum speed (km/h)"
+      - name: max_speed
+        description: "Maximum speed (km/h)"
+      - name: faulty_count
+        description: "Number of faulty measurements"
+      - name: share_faulty
+        description: "Proportion of faulty measurements (0-1)"
+
+  - name: dim_station
+    description: "Clean dimension table for TMS (traffic measurement stations)"
+    columns:
+      - name: station_id
+        description: "Unique station identifier"
+        tests:
+          - not_null
+          - unique
+      - name: tms_number
+        description: "TMS station number"
+        tests:
+          - not_null
+      - name: station_name
+        description: "Station name (includes road designation)"
+        tests:
+          - not_null
+      - name: longitude
+        description: "Station longitude (WGS84)"
+        tests:
+          - not_null
+      - name: latitude
+        description: "Station latitude (WGS84)"
+        tests:
+          - not_null
+      - name: elevation
+        description: "Station elevation (meters)"
+      - name: bearing
+        description: "Station bearing/orientation (degrees)"
+      - name: collection_status
+        description: "Data collection status"
+      - name: state
+        description: "Station operational state"
+      - name: road_category
+        description: "Road category (Main/Regional/Local road)"
+      - name: road_number
+        description: "Road number extracted from station name"
+      - name: is_highway_4
+        description: "Flag indicating if station is on Highway 4 (vt4)"
+      - name: is_project_focus
+        description: "Flag indicating if station is in project focus area"
+
+  - name: weather_hourly
+    description: "Clean hourly weather observations from Open-Meteo API"
+    columns:
+      - name: tms_number
+        description: "Associated TMS station number"
+        tests:
+          - not_null
+      - name: ts_hour
+        description: "Measurement timestamp (hourly)"
+        tests:
+          - not_null
+      - name: temperature_2m
+        description: "Air temperature at 2m (°C)"
+      - name: relative_humidity_2m
+        description: "Relative humidity at 2m (%)"
+      - name: precipitation
+        description: "Total precipitation (mm)"
+      - name: rain
+        description: "Rain amount (mm)"
+      - name: snowfall
+        description: "Snowfall amount (cm)"
+      - name: snow_depth
+        description: "Snow depth (cm)"
+      - name: wind_speed_10m
+        description: "Wind speed at 10m (km/h)"
+      - name: wind_direction_10m
+        description: "Wind direction at 10m (degrees)"
+      - name: cloud_cover
+        description: "Total cloud cover (%)"
+      - name: is_precipitating
+        description: "Flag indicating active precipitation"
+      - name: has_snow
+        description: "Flag indicating snow presence"
+      - name: is_daylight
+        description: "Flag indicating daylight hours (based on solar radiation)"
+      - name: wind_category
+        description: "Categorical wind strength (Calm/Light/Moderate/Strong/Storm)"

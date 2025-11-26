@@ -31,5 +31,9 @@ models:
   dbt_warehouse:
     bronze:
       +materialized: table
+      +schema: bronze
 
-    # silver and gold comes here later ..
+    silver:
+      +materialized: table
+      +schema: silver
+
