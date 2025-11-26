@@ -39,24 +39,28 @@ bucketed as (
 summary as (
     select
         tms_number,
-        direction,
-        lane,
         vehicle_class,
         ts_hour,
-        count(*)                          as vehicle_count,
-        avg(speed)                        as avg_speed,
-        quantile_cont(speed, 0.50)        as median_speed,
-        quantile_cont(speed, 0.20)        as p20_speed,
-        quantile_cont(speed, 0.85)        as p85_speed,
-        min(speed)                        as min_speed,
-        max(speed)                        as max_speed,
-        sum(case when faulty = 1 then 1 else 0 end)             as faulty_count,
-        avg(case when faulty = 1 then 1.0 else 0.0 end)         as share_faulty
+        count(*)                                                    as vehicle_count,
+        -- Lane / direction specific averages
+        avg(speed) filter (where direction = 1)                    as avg_speed_lane_1,
+        avg(speed) filter (where direction = 2)                    as avg_speed_lane_2,
+        
+        -- Lane / direction specific quantiles
+        quantile_cont(speed, 0.50) filter (where direction = 1)    as median_speed_lane_1,
+        quantile_cont(speed, 0.20) filter (where direction = 1)    as p20_speed_lane_1,
+        quantile_cont(speed, 0.85) filter (where direction = 1)    as p85_speed_lane_1,
+
+        quantile_cont(speed, 0.50) filter (where direction = 2)    as median_speed_lane_2,
+        quantile_cont(speed, 0.20) filter (where direction = 2)    as p20_speed_lane_2,
+        quantile_cont(speed, 0.85) filter (where direction = 2)    as p85_speed_lane_2,
+
+        -- Faulty counts / share
+        sum(case when faulty = 1 then 1 else 0 end)               as faulty_count,
+        avg(case when faulty = 1 then 1.0 else 0.0 end)           as share_faulty
     from bucketed
     group by
         tms_number,
-        direction,
-        lane,
         vehicle_class,
         ts_hour
 )
