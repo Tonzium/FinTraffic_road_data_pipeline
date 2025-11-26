@@ -8,20 +8,21 @@ con = duckdb.connect("data/warehouse/warehouse.duckdb")
 traffic = con.execute("""
     select
         tms_number,
-        direction,
-        lane,
         vehicle_class,
         ts_hour,
         vehicle_count,
-        avg_speed,
-        median_speed,
-        p85_speed,
-        min_speed,
-        max_speed,
+        avg_speed_lane_1,
+        avg_speed_lane_2,
+        median_speed_lane_1,
+        p20_speed_lane_1,
+        p85_speed_lane_1,
+        median_speed_lane_2,
+        p20_speed_lane_2,
+        p85_speed_lane_2,
         faulty_count,
         share_faulty
     from silver.traffic_hourly
 """).pl()
 
-traffic.write_parquet("data/exports/traffic.parquet")
+traffic.write_parquet("data/exports/traffic2.parquet")
 print("Saved traffic.parquet", traffic.shape)
