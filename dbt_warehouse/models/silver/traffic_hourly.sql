@@ -39,7 +39,6 @@ bucketed as (
 summary as (
     select
         tms_number,
-        vehicle_class,
         ts_hour,
         count(*)                                                    as vehicle_count,
         -- Lane / direction specific averages
@@ -61,7 +60,6 @@ summary as (
     from bucketed
     group by
         tms_number,
-        vehicle_class,
         ts_hour
 )
 
