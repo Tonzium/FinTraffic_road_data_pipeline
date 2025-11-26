@@ -54,7 +54,7 @@ services:
 #   docker compose exec app uv run dbt list --project-dir dbt_warehouse --profiles-dir dbt_warehouse
 #   docker compose exec app uv run dbt run --project-dir dbt_warehouse --profiles-dir dbt_warehouse
 #   docker compose exec app uv run dbt docs generate --project-dir dbt_warehouse --profiles-dir dbt_warehouse
-#   docker compose exec app uv run dbt docs serve --project-dir dbt_warehouse --profiles-dir dbt_warehouse --port 8080
+#   docker compose exec app uv run dbt docs serve --project-dir dbt_warehouse --profiles-dir dbt_warehouse --host 0.0.0.0 --port 8080
 #   docker compose exec app uv run python dbt_warehouse/tests/test_queries.py
 #   docker compose exec app uv run src/ingestor/fintraffic.py
 #
