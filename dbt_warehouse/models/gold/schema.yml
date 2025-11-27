@@ -1,0 +1,262 @@
+version: 2
+
+models:
+  - name: traffic_and_weather_lane1
+    description: >
+      Gold-level, machine-learning-ready dataset for predicting lane 1 traffic speed.
+      Combines hourly traffic metrics, weather observations, cyclic time encodings,
+      lagged speed features, and holiday-based attributes for ML model training.
+    columns:
+      - name: tms_number
+        description: Traffic measurement station identifier.
+        tests:
+          - not_null
+
+      - name: ts_hour
+        description: Hour-level timestamp of aggregated data.
+        tests:
+          - not_null
+
+      - name: day_of_week
+        description: Integer representation of weekday (1–7).
+
+      - name: hour_of_day
+        description: Hour of day (0–23).
+
+      # Cyclic time features (no tests needed)
+      - name: hour_sin
+        description: Sine-transformed hourly cycle.
+      - name: hour_cos
+        description: Cosine-transformed hourly cycle.
+      - name: weekday_sin
+        description: Sine-transformed weekly cycle.
+      - name: weekday_cos
+        description: Cosine-transformed weekly cycle.
+      - name: month_sin
+        description: Sine-transformed annual cycle.
+      - name: month_cos
+        description: Cosine-transformed annual cycle.
+
+      # Traffic lane 1
+      - name: vehicle_count
+        description: Hourly vehicle count.
+        tests:
+          - not_null
+
+      - name: avg_speed_lane_1
+        description: Average speed on lane 1.
+        tests:
+          - not_null
+
+      - name: median_speed_lane_1
+        description: Median speed on lane 1.
+
+      - name: p20_speed_lane_1
+        description: 20th percentile speed on lane 1.
+
+      - name: p85_speed_lane_1
+        description: 85th percentile speed on lane 1.
+
+      # Lag features (these may naturally contain nulls → no tests)
+      - name: lag_1h_avg_speed_lane1
+        description: Lane 1 speed one hour earlier.
+      - name: lag_2h_avg_speed_lane1
+        description: Lane 1 speed two hours earlier.
+      - name: lag_3h_avg_speed_lane1
+        description: Lane 1 speed three hours earlier.
+
+      # Holiday features (nulls allowed)
+      - name: is_holiday
+        description: Holiday indicator (1/0).
+      - name: days_to_holiday
+        description: Days until the next holiday.
+      - name: days_from_holiday
+        description: Days since the previous holiday.
+
+      # Weather features (nulls allowed)
+      - name: temperature
+        description: Clamped air temperature (-30 to 30 °C).
+      - name: dewpoint_2m
+        description: Dew point temperature.
+      - name: apparent_temperature
+        description: Perceived temperature.
+      - name: relative_humidity_2m
+        description: Relative humidity.
+      - name: heat_index
+        description: Heat index.
+      - name: precipitation
+        description: Precipitation amount.
+      - name: rain
+        description: Rainfall.
+      - name: snowfall
+        description: Snowfall.
+      - name: snow_depth
+        description: Snow depth.
+      - name: is_precipitating
+        description: Indicator for any precipitation.
+      - name: has_snow
+        description: Snow on ground indicator.
+      - name: is_raining
+        description: Rain indicator.
+      - name: surface_pressure
+        description: Surface pressure.
+      - name: cloud_cover
+        description: Total cloud cover.
+      - name: cloud_cover_low
+        description: Low cloud cover.
+      - name: cloud_cover_mid
+        description: Mid cloud cover.
+      - name: cloud_cover_high
+        description: High cloud cover.
+      - name: shortwave_radiation
+        description: Shortwave solar radiation.
+      - name: direct_radiation
+        description: Direct solar radiation.
+      - name: diffuse_radiation
+        description: Diffuse solar radiation.
+      - name: is_daylight
+        description: Daylight indicator.
+      - name: wind_speed_10m
+        description: Wind speed at 10 meters.
+      - name: wind_direction_10m
+        description: Wind direction in degrees.
+      - name: wind_gusts_10m
+        description: Wind gust speed.
+      - name: open_meteo_latitude
+        description: Latitude from weather model.
+      - name: open_meteo_longitude
+        description: Longitude from weather model.
+      - name: elevation
+        description: Elevation in meters.
+      - name: timezone
+        description: Timezone of observation.
+
+  - name: traffic_and_weather_lane2
+    description: >
+      Gold-level, machine-learning-ready dataset for predicting lane 2 traffic speed.
+      Applies identical feature engineering as lane 1, but uses lane 2 traffic speed
+      metrics and lane 2 lag features.
+    columns:
+      - name: tms_number
+        description: Traffic measurement station identifier.
+        tests:
+          - not_null
+
+      - name: ts_hour
+        description: Hour-level timestamp.
+        tests:
+          - not_null
+
+      - name: day_of_week
+        description: Integer representation of weekday (1–7).
+
+      - name: hour_of_day
+        description: Hour of day (0–23).
+
+      # Cyclic features
+      - name: hour_sin
+        description: Sine-transformed hourly cycle.
+      - name: hour_cos
+        description: Cosine-transformed hourly cycle.
+      - name: weekday_sin
+        description: Sine-transformed weekly cycle.
+      - name: weekday_cos
+        description: Cosine-transformed weekly cycle.
+      - name: month_sin
+        description: Sine-transformed annual cycle.
+      - name: month_cos
+        description: Cosine-transformed annual cycle.
+
+      # Traffic lane 2
+      - name: vehicle_count
+        description: Hourly vehicle count.
+        tests:
+          - not_null
+
+      - name: avg_speed_lane_2
+        description: Average speed on lane 2.
+        tests:
+          - not_null
+
+      - name: median_speed_lane_2
+        description: Median speed on lane 2.
+
+      - name: p20_speed_lane_2
+        description: 20th percentile speed on lane 2.
+
+      - name: p85_speed_lane_2
+        description: 85th percentile speed on lane 2.
+
+      # Lagged features
+      - name: lag_1h_avg_speed_lane2
+        description: Average speed on lane 2 one hour earlier.
+      - name: lag_2h_avg_speed_lane2
+        description: Average speed on lane 2 two hours earlier.
+      - name: lag_3h_avg_speed_lane2
+        description: Average speed on lane 2 three hours earlier.
+
+      # Holiday features
+      - name: is_holiday
+        description: Holiday indicator.
+      - name: days_to_holiday
+        description: Days to next holiday.
+      - name: days_from_holiday
+        description: Days from previous holiday.
+
+      # Weather (nulls allowed)
+      - name: temperature
+        description: Clamped air temperature (-30…30 °C).
+      - name: dewpoint_2m
+        description: Dew point.
+      - name: apparent_temperature
+        description: Perceived temperature.
+      - name: relative_humidity_2m
+        description: Relative humidity.
+      - name: heat_index
+        description: Heat index.
+      - name: precipitation
+        description: Precipitation.
+      - name: rain
+        description: Rainfall.
+      - name: snowfall
+        description: Snowfall.
+      - name: snow_depth
+        description: Snow depth.
+      - name: is_precipitating
+        description: Precipitation indicator.
+      - name: has_snow
+        description: Snow indicator.
+      - name: is_raining
+        description: Rain indicator.
+      - name: surface_pressure
+        description: Surface pressure.
+      - name: cloud_cover
+        description: Cloud cover.
+      - name: cloud_cover_low
+        description: Low cloud cover.
+      - name: cloud_cover_mid
+        description: Mid cloud cover.
+      - name: cloud_cover_high
+        description: High cloud cover.
+      - name: shortwave_radiation
+        description: Shortwave radiation.
+      - name: direct_radiation
+        description: Direct radiation.
+      - name: diffuse_radiation
+        description: Diffuse radiation.
+      - name: is_daylight
+        description: Daylight indicator.
+      - name: wind_speed_10m
+        description: Wind speed at 10m.
+      - name: wind_direction_10m
+        description: Wind direction.
+      - name: wind_gusts_10m
+        description: Gust speed.
+      - name: open_meteo_latitude
+        description: Model latitude.
+      - name: open_meteo_longitude
+        description: Model longitude.
+      - name: elevation
+        description: Elevation.
+      - name: timezone
+        description: Timezone.
