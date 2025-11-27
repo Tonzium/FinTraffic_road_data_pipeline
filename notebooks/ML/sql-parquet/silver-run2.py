@@ -13,10 +13,10 @@ stations = con.execute("""
         longitude,
         latitude,
         elevation,
-        road_category,
-        road_number,
-        is_highway_4,
-        is_project_focus
+        -- road_category, -- KOMMENTOI POIS
+        -- road_number, -- KOMMENTOITU POIS
+        -- is_highway_4, -- KOMMENTOITU POIS
+        -- is_project_focus -- KOMMENTOITU POIS
     from silver.dim_station
 """).pl()
 
