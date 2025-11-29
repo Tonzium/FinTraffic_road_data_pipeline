@@ -2,7 +2,11 @@
     materialized = 'table'
 ) }}
 
-
+-- Silver layer: Clean hourly traffic data
+-- Time handled by DuckDB timezone conversion
+-- Convert UTC -> Europe/Helsinki (handles DST automatically)
+-- Winter UTC+2 hours
+-- Summer UTC+3 hours
 
 with base as (
     select
@@ -13,12 +17,16 @@ with base as (
         speed_kmh              as speed,
         faulty,
 
-        -- Build a proper timestamp from the time fields.
-        -- year is given only last two digits so we add 2000
+        -- Build a proper timestamp from the time fields and convert timezone
+        -- year is given only last two digits so we add 2000 years
+        -- Traffic data is in UTC, convert to Europe/Helsinki (handles DST)
+        -- important that traffic_hourly.sql and weather_hourly.sql times match
         (
-            make_timestamp(2000 + year::INTEGER, 1, 1, hour, minute, second)
-            + (ordinal_date - 1) * interval 1 day
-        ) as ts
+            (
+                make_timestamp(2000 + year::INTEGER, 1, 1, hour, minute, second)
+                + (ordinal_date - 1) * interval 1 day
+            )::TIMESTAMP AT TIME ZONE 'UTC'
+        ) AT TIME ZONE 'Europe/Helsinki' as ts
 
     from {{ ref('lam_raw') }}
 ),
@@ -41,6 +49,10 @@ summary as (
         tms_number,
         ts_hour,
         count(*)                                                    as vehicle_count,
+        -- Lane / direction specific counts
+        count(*) filter (where direction = 1)                       as vehicle_count_lane_1,
+        count(*) filter (where direction = 2)                       as vehicle_count_lane_2,
+
         -- Lane / direction specific averages
         avg(speed) filter (where direction = 1)                    as avg_speed_lane_1,
         avg(speed) filter (where direction = 2)                    as avg_speed_lane_2,
