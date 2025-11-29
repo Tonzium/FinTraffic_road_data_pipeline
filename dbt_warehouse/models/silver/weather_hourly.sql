@@ -9,6 +9,7 @@
 -- Time handled by DuckDB
 -- Winter UTC+2 hours
 -- Summer UTC+3 hours
+-- important that traffic_hourly.sql and weather_hourly.sql times match
 
 with cleaned as (
     select
