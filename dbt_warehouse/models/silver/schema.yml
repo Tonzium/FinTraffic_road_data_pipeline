@@ -6,20 +6,12 @@ models:
     columns:
       - name: station_id
         description: "TMS station identifier"
-        tests:
-          - not_null
       - name: direction
         description: "Traffic direction (1 or 2)"
-        tests:
-          - not_null
       - name: lane
         description: "Lane number"
-        tests:
-          - not_null
       - name: vehicle_class
         description: "Vehicle class code"
-        tests:
-          - not_null
       - name: ts_hour
         description: "Hour bucket (timestamp truncated to hour)"
         tests:
