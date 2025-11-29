@@ -38,9 +38,9 @@ WITH traffic_clean AS (
         GREATEST(LEAST(t.p20_speed_lane_2,   300), 0) AS p20_speed_lane2_clamped,
         GREATEST(LEAST(t.p85_speed_lane_2,   300), 0) AS p85_speed_lane2_clamped
     FROM {{ ref('traffic_hourly') }} AS t
-)
+),
 
-
+with_features AS (
 SELECT
     ------------------------------
     -- Perusavain + aikafeaturet
@@ -103,6 +103,115 @@ SELECT
         PARTITION BY c.tms_number
         ORDER BY c.ts_hour
     ) AS lag_3h_avg_speed_lane2,
+
+    ---------------------------------------------------------------------
+    -- LIUKUVAT KESKIARVOT (1h, 3h, 5h, 10h)
+    --
+    -- Liukuvat keskiarvot eri aikaikkunoille. Tasoittavat lyhytaikaista
+    -- vaihtelua ja auttavat havaitsemaan trendejä.
+    --
+    -- ROWS BETWEEN N PRECEDING AND CURRENT ROW tarkoittaa N+1 havaintoa
+    -- (esim. 2 PRECEDING = 3 tuntia: t-2, t-1, t)
+    ---------------------------------------------------------------------
+
+    -- 1-hour MA (vain nykyhetki, sama kuin alkuperäinen arvo)
+    AVG(c.avg_speed_lane2_clamped) OVER (
+        PARTITION BY c.tms_number
+        ORDER BY c.ts_hour
+        ROWS BETWEEN 0 PRECEDING AND CURRENT ROW
+    ) AS ma_1h_avg_speed_lane2,
+
+    AVG(c.vehicle_count) OVER (
+        PARTITION BY c.tms_number
+        ORDER BY c.ts_hour
+        ROWS BETWEEN 0 PRECEDING AND CURRENT ROW
+    ) AS ma_1h_vehicle_count,
+
+    -- 3-hour MA
+    AVG(c.avg_speed_lane2_clamped) OVER (
+        PARTITION BY c.tms_number
+        ORDER BY c.ts_hour
+        ROWS BETWEEN 2 PRECEDING AND CURRENT ROW
+    ) AS ma_3h_avg_speed_lane2,
+
+    AVG(c.vehicle_count) OVER (
+        PARTITION BY c.tms_number
+        ORDER BY c.ts_hour
+        ROWS BETWEEN 2 PRECEDING AND CURRENT ROW
+    ) AS ma_3h_vehicle_count,
+
+    -- 5-hour MA
+    AVG(c.avg_speed_lane2_clamped) OVER (
+        PARTITION BY c.tms_number
+        ORDER BY c.ts_hour
+        ROWS BETWEEN 4 PRECEDING AND CURRENT ROW
+    ) AS ma_5h_avg_speed_lane2,
+
+    AVG(c.vehicle_count) OVER (
+        PARTITION BY c.tms_number
+        ORDER BY c.ts_hour
+        ROWS BETWEEN 4 PRECEDING AND CURRENT ROW
+    ) AS ma_5h_vehicle_count,
+
+    -- 10-hour MA
+    AVG(c.avg_speed_lane2_clamped) OVER (
+        PARTITION BY c.tms_number
+        ORDER BY c.ts_hour
+        ROWS BETWEEN 9 PRECEDING AND CURRENT ROW
+    ) AS ma_10h_avg_speed_lane2,
+
+    AVG(c.vehicle_count) OVER (
+        PARTITION BY c.tms_number
+        ORDER BY c.ts_hour
+        ROWS BETWEEN 9 PRECEDING AND CURRENT ROW
+    ) AS ma_10h_vehicle_count,
+
+    ---------------------------------------------------------------------
+    -- LIUKUVAT KESKIHAJONNAT (3h, 5h, 10h)
+    --
+    -- Mittaa vaihtelua liukuvissa ikkunoissa. Korkea keskihajonta
+    -- kertoo epävakaasta liikenteestä (esim. ruuhkat, vaihteleva nopeus).
+    -- HUOM: 1h std poistettu, koska yhdellä havainnolla ei voi laskea keskihajontaa
+    ---------------------------------------------------------------------
+
+    -- 3-hour rolling std
+    STDDEV(c.avg_speed_lane2_clamped) OVER (
+        PARTITION BY c.tms_number
+        ORDER BY c.ts_hour
+        ROWS BETWEEN 2 PRECEDING AND CURRENT ROW
+    ) AS rolling_std_3h_avg_speed_lane2,
+
+    STDDEV(c.vehicle_count) OVER (
+        PARTITION BY c.tms_number
+        ORDER BY c.ts_hour
+        ROWS BETWEEN 2 PRECEDING AND CURRENT ROW
+    ) AS rolling_std_3h_vehicle_count,
+
+    -- 5-hour rolling std
+    STDDEV(c.avg_speed_lane2_clamped) OVER (
+        PARTITION BY c.tms_number
+        ORDER BY c.ts_hour
+        ROWS BETWEEN 4 PRECEDING AND CURRENT ROW
+    ) AS rolling_std_5h_avg_speed_lane2,
+
+    STDDEV(c.vehicle_count) OVER (
+        PARTITION BY c.tms_number
+        ORDER BY c.ts_hour
+        ROWS BETWEEN 4 PRECEDING AND CURRENT ROW
+    ) AS rolling_std_5h_vehicle_count,
+
+    -- 10-hour rolling std
+    STDDEV(c.avg_speed_lane2_clamped) OVER (
+        PARTITION BY c.tms_number
+        ORDER BY c.ts_hour
+        ROWS BETWEEN 9 PRECEDING AND CURRENT ROW
+    ) AS rolling_std_10h_avg_speed_lane2,
+
+    STDDEV(c.vehicle_count) OVER (
+        PARTITION BY c.tms_number
+        ORDER BY c.ts_hour
+        ROWS BETWEEN 9 PRECEDING AND CURRENT ROW
+    ) AS rolling_std_10h_vehicle_count,
 
     ---------------------------------------------------------------------
     -- JUHLAPÄIVÄFEATURET
@@ -168,20 +277,50 @@ SELECT
     w.wind_speed_10m,
     w.wind_direction_10m,
     w.wind_gusts_10m,
-    w.open_meteo_latitude,
-    w.open_meteo_longitude,
-    w.elevation,
-    w.timezone
+    -- w.open_meteo_latitude,         -- kommentoitu pois
+    -- w.open_meteo_longitude,        -- kommentoitu pois
+    -- w.elevation,                  -- kommentoitu pois
+    -- w.timezone,                   -- kommentoitu pois
+
+    ---------------------------------------------------------------------
+    -- RISTIKKÄINEN MERKITYS
+    --
+    -- Yhdistetään useita muuttujia luomaan merkityksellisiä
+    -- vuorovaikutusfeatureja, jotka kuvaavat haastavia ajo-olosuhteita
+    ---------------------------------------------------------------------
+
+    -- Haastavat ajo-olosuhteet: pimeä JA (sateinen TAI luminen)
+    CASE
+        WHEN w.is_daylight = false
+         AND (w.is_raining = true OR w.snowfall > 0)
+        THEN 1
+        ELSE 0
+    END AS challenging_conditions,
+
+    ---------------------------------------------------------------------
+    -- RIVINUMEROSUODATIN
+    -- Käytetään suodattamaan pois ensimmäiset 10 havaintoa per asema,
+    -- joissa liukuvat keskiarvot sisältävät NULL-arvoja
+    ---------------------------------------------------------------------
+    ROW_NUMBER() OVER (PARTITION BY c.tms_number ORDER BY c.ts_hour) AS rn
 
 FROM traffic_clean c
 
 -- Liitetään säätiedot samaan asemaan ja tuntiin
-LEFT JOIN {{ ref('weather_hourly') }} AS w 
+LEFT JOIN {{ ref('weather_hourly') }} AS w
   ON c.tms_number = w.tms_number
  AND c.ts_hour    = w.ts_hour
 
 -- Liitetään juhlapyhät pelkän päivämäärän perusteella
-LEFT JOIN {{ ref('holidays_raw') }} AS h 
+LEFT JOIN {{ ref('holidays_raw') }} AS h
   ON DATE(c.ts_hour) = h.holiday_date
+)
 
-ORDER BY c.tms_number, c.ts_hour
+---------------------------------------------------------------------
+-- Lopuksi poistetaan ensimmäiset 10 havaintoa per asema
+-- Tämä varmistaa, että 10-tunnin liukuva keskiarvo on täysi kaikilla riveillä
+---------------------------------------------------------------------
+SELECT * EXCLUDE (rn)
+FROM with_features
+WHERE rn > 10
+ORDER BY tms_number, ts_hour
