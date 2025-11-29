@@ -9,14 +9,7 @@ stations = con.execute("""
     select
         station_id,
         tms_number,
-        station_name,
-        longitude,
-        latitude,
-        elevation,
-        -- road_category, -- KOMMENTOI POIS
-        -- road_number, -- KOMMENTOITU POIS
-        -- is_highway_4, -- KOMMENTOITU POIS
-        -- is_project_focus -- KOMMENTOITU POIS
+        station_name
     from silver.dim_station
 """).pl()
 

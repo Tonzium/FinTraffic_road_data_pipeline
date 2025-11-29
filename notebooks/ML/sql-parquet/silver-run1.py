@@ -8,7 +8,6 @@ con = duckdb.connect("data/warehouse/warehouse.duckdb")
 traffic = con.execute("""
     select
         tms_number,
-        -- vehicle_class, -- KOMMENTOITU POIS
         ts_hour,
         vehicle_count,
         avg_speed_lane_1,
