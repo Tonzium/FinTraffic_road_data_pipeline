@@ -20,4 +20,5 @@ dependencies = [
     "dbt-duckdb>=1.10.0",
     "seaborn>=0.13.2",
     "plotly>=6.5.0",
+    "xgboost>=3.1.2",
 ]
