@@ -2,11 +2,12 @@
 
 ## 1. KÄYNNISTYS
 
-Ensimmäisellä kerralla (buildaa imagen):  
+Jos ajat projektia ensimmäistä kertaa aja tämä komento (buildaa imagen):  
 ```bash
   docker compose up --build
 ```
-Seuraavilla kerroilla (nopeampi):  
+
+Jos olet joskus jo ajanut tässä projektissa yllä olevan komennon voit käyttää tätä (nopeampi):  
 ```bash
   docker compose up -d
 ```
@@ -90,7 +91,7 @@ docker compose up -d
 docker compose exec app uv run dbt run --project-dir dbt_warehouse --profiles-dir dbt_warehouse
 ```
 
-3. Tarkista että kaikki toimii  
+3. Tarkista että kaikki sarakkeet pääsevät testeistä läpi  
 ```bash
 docker compose exec app uv run dbt test --project-dir dbt_warehouse --profiles-dir dbt_warehouse
 ```
@@ -128,6 +129,15 @@ Odotettu tulos:
 └──────────────┴───────────┘
 ```
 
+## 3. KONEOPPIMINEN
+
+Testaamiskäytössä voit ajaa datan duckDB-kannasta parquet tiedostoihin ja testailla jupyterlabissa mallin rakentamista.
+
+Näin voit ajaa kultatason datat testaamista varten parquet tiedostoon
+
+```bash
+docker compose exec app uv run notebooks/ML/sql-parquet/gold-full-parquet.py
+```
 
 
 ## 4. KOMENNOT ILMAN DOCKERIA
@@ -228,3 +238,4 @@ Poista myös volume (.venv):
 ```bash
   docker compose down -v
 ```
+
