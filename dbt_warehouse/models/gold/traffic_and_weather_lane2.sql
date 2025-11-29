@@ -58,16 +58,16 @@ SELECT
     -- rytmiä: esim. klo 23 ja klo 0 ovat lähellä toisiaan.
     ---------------------------------------------------------------------
     -- Tunti (0–23)
-    sin(2 * pi() * w.hour_of_day / 24.0)                 AS hour_sin,
-    cos(2 * pi() * w.hour_of_day / 24.0)                 AS hour_cos,
+    sin(2 * pi() * EXTRACT(HOUR FROM c.ts_hour) / 24.0)      AS hour_sin,
+    cos(2 * pi() * EXTRACT(HOUR FROM c.ts_hour) / 24.0)      AS hour_cos,
 
-    -- Viikonpäivä (1–7)
-    sin(2 * pi() * w.day_of_week / 7.0)                  AS weekday_sin,
-    cos(2 * pi() * w.day_of_week / 7.0)                  AS weekday_cos,
+    -- Viikonpäivä (0–6, DuckDB DOW) koodattuna syklisesti
+    sin(2 * pi() * EXTRACT(DOW FROM c.ts_hour) / 7.0)        AS weekday_sin,
+    cos(2 * pi() * EXTRACT(DOW FROM c.ts_hour) / 7.0)        AS weekday_cos,
 
-    -- Kuukausi (1–12) — lasketaan ts_hourista
-    sin(2 * pi() * EXTRACT(MONTH FROM c.ts_hour) / 12.0) AS month_sin,
-    cos(2 * pi() * EXTRACT(MONTH FROM c.ts_hour) / 12.0) AS month_cos,
+    -- Kuukausi (1–12)
+    sin(2 * pi() * EXTRACT(MONTH FROM c.ts_hour) / 12.0)     AS month_sin,
+    cos(2 * pi() * EXTRACT(MONTH FROM c.ts_hour) / 12.0)     AS month_cos,
 
     ---------------------------------------------------------------------
     -- LIIKENNEFEATURET (VALITTU KAISTA)
