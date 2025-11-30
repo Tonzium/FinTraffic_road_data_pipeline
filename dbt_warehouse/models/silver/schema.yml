@@ -2,38 +2,49 @@ version: 2
 
 models:
   - name: traffic_hourly
-    description: "Hourly aggregated traffic data per station / direction / lane / vehicle class"
+    description: "Hourly aggregated traffic data (vt4 focus) with lane-level metrics"
+
+   
     columns:
-      - name: station_id
-        description: "TMS station identifier"
-      - name: direction
-        description: "Traffic direction (1 or 2)"
-      - name: lane
-        description: "Lane number"
-      - name: vehicle_class
-        description: "Vehicle class code"
       - name: ts_hour
         description: "Hour bucket (timestamp truncated to hour)"
         tests:
           - not_null
-      - name: vehicle_count
-        description: "Number of vehicles in this hour bucket"
+
+    columns:
+      - name: ts_hour
+        description: "Hour bucket (timestamp truncated to hour)"
         tests:
           - not_null
-      - name: avg_speed
-        description: "Average speed of all vehicles (km/h)"
-      - name: median_speed
-        description: "Median speed (50th percentile, km/h)"
-      - name: p85_speed
-        description: "85th percentile speed (km/h)"
-      - name: min_speed
-        description: "Minimum speed (km/h)"
-      - name: max_speed
-        description: "Maximum speed (km/h)"
+
+      - name: vehicle_count
+        description: "Total number of vehicles in this hour (all lanes)"
+        tests:
+          - not_null
+
+      - name: vehicle_count_lane_1
+        description: "Number of vehicles on lane 1 in this hour"
+
+      - name: vehicle_count_lane_2
+        description: "Number of vehicles on lane 2 in this hour"
+
+      - name: avg_speed_lane_1
+        description: "Average speed on lane 1 (km/h)"
+
+      - name: avg_speed_lane_2
+        description: "Average speed on lane 2 (km/h)"
+
+      - name: median_speed_lane_1
+        description: "Median speed on lane 1 (km/h)"
+
+      - name: median_speed_lane_2
+        description: "Median speed on lane 2 (km/h)"
+
       - name: faulty_count
-        description: "Number of faulty measurements"
+        description: "Number of faulty measurements in this hour"
+
       - name: share_faulty
-        description: "Proportion of faulty measurements (0-1)"
+        description: "Proportion of faulty measurements (0–1) in this hour"
 
   - name: dim_station
     description: "Clean dimension table for TMS (traffic measurement stations)"
@@ -78,38 +89,63 @@ models:
 
   - name: weather_hourly
     description: "Clean hourly weather observations from Open-Meteo API"
+
+    # Grain: one row per station per hour
+    tests:
+      - dbt_utils.unique_combination_of_columns:
+          combination_of_columns:
+            - tms_number
+            - ts_hour
+
     columns:
       - name: tms_number
         description: "Associated TMS station number"
         tests:
           - not_null
+          - relationships:
+              to: ref('dim_station')
+              field: tms_number
+
       - name: ts_hour
         description: "Measurement timestamp (hourly)"
         tests:
           - not_null
+
       - name: temperature_2m
         description: "Air temperature at 2m (°C)"
+
       - name: relative_humidity_2m
         description: "Relative humidity at 2m (%)"
+
       - name: precipitation
         description: "Total precipitation (mm)"
+
       - name: rain
         description: "Rain amount (mm)"
+
       - name: snowfall
         description: "Snowfall amount (cm)"
+
       - name: snow_depth
         description: "Snow depth (cm)"
+
       - name: wind_speed_10m
         description: "Wind speed at 10m (km/h)"
+
       - name: wind_direction_10m
         description: "Wind direction at 10m (degrees)"
+
       - name: cloud_cover
         description: "Total cloud cover (%)"
+
       - name: is_precipitating
         description: "Flag indicating active precipitation"
+
       - name: has_snow
         description: "Flag indicating snow presence"
+
       - name: is_daylight
         description: "Flag indicating daylight hours (based on solar radiation)"
+
       - name: wind_category
         description: "Categorical wind strength (Calm/Light/Moderate/Strong/Storm)"

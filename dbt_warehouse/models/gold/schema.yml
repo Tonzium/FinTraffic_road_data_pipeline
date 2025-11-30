@@ -6,11 +6,22 @@ models:
       Gold-level, machine-learning-ready dataset for predicting lane 1 traffic speed.
       Combines hourly traffic metrics, weather observations, cyclic time encodings,
       lagged speed features, and holiday-based attributes for ML model training.
+
+    # Grain: one row per tms_number per hour
+    tests:
+      - dbt_utils.unique_combination_of_columns:
+          combination_of_columns:
+            - tms_number
+            - ts_hour
+
     columns:
       - name: tms_number
         description: Traffic measurement station identifier.
         tests:
           - not_null
+          - relationships:
+              to: ref('dim_station')
+              field: tms_number
 
       - name: ts_hour
         description: Hour-level timestamp of aggregated data.
@@ -31,11 +42,11 @@ models:
       - name: weekday_sin
         description: Sine-transformed weekly cycle.
       - name: weekday_cos
-        description: Cosine-transformed weekly cycle.
+        description: Sine-transformed weekly cycle.
       - name: month_sin
         description: Sine-transformed annual cycle.
       - name: month_cos
-        description: Cosine-transformed annual cycle.
+        description: Sine-transformed annual cycle.
 
       # Traffic lane 1
       - name: vehicle_count
@@ -136,11 +147,22 @@ models:
       Gold-level, machine-learning-ready dataset for predicting lane 2 traffic speed.
       Applies identical feature engineering as lane 1, but uses lane 2 traffic speed
       metrics and lane 2 lag features.
+
+    # Grain: one row per tms_number per hour
+    tests:
+      - dbt_utils.unique_combination_of_columns:
+          combination_of_columns:
+            - tms_number
+            - ts_hour
+
     columns:
       - name: tms_number
         description: Traffic measurement station identifier.
         tests:
           - not_null
+          - relationships:
+              to: ref('dim_station')
+              field: tms_number
 
       - name: ts_hour
         description: Hour-level timestamp.
@@ -157,15 +179,15 @@ models:
       - name: hour_sin
         description: Sine-transformed hourly cycle.
       - name: hour_cos
-        description: Cosine-transformed hourly cycle.
+        description: Sine-transformed hourly cycle.
       - name: weekday_sin
         description: Sine-transformed weekly cycle.
       - name: weekday_cos
-        description: Cosine-transformed weekly cycle.
+        description: Sine-transformed weekly cycle.
       - name: month_sin
         description: Sine-transformed annual cycle.
       - name: month_cos
-        description: Cosine-transformed annual cycle.
+        description: Sine-transformed annual cycle.
 
       # Traffic lane 2
       - name: vehicle_count
