@@ -274,4 +274,8 @@ $RECYCLE.BIN/
 
 **/ml-koodit/**
 
+# neural network results
+neural_solution/models/*
+neural_solution/results/*
+
 # End of https://www.toptal.com/developers/gitignore/api/windows,linux,macos,python,jupyternotebooks
