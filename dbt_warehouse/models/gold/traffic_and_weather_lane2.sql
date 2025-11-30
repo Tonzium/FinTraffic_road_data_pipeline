@@ -12,7 +12,7 @@
 --
 -- KESKEISET OMINAISUUDET:
 --   - nopeus- ja määräfeaturet valitulta kaistalta
---   - Nopeudet rajattu välille 0–300 outlierien poistamiseksi
+--   - Nopeudet suodatettu välille 14–142 km/h (0.1-99.9 percentile) silver-tasolla outlierien poistamiseksi
 --   - viivelagit (1h, 2h, 3h) nopeudelle
 --   - sääfeaturet Open-Meteo-pohjaisesta weather_hourly-taulusta
 --   - sykliset aika-featuret (tunti, viikonpäivä, kuukausi sin/cos-muodossa)
@@ -29,25 +29,14 @@
 
 -- =============================================================================
 
-WITH traffic_clean AS (
-    SELECT
-        t.*,
-        -- Lane 2 nopeudet rajattuna välille 0–300 outlierien poistamiseksi
-        GREATEST(LEAST(t.avg_speed_lane_2,   300), 0) AS avg_speed_lane2_clamped,
-        GREATEST(LEAST(t.median_speed_lane_2,300), 0) AS median_speed_lane2_clamped,
-        GREATEST(LEAST(t.p20_speed_lane_2,   300), 0) AS p20_speed_lane2_clamped,
-        GREATEST(LEAST(t.p85_speed_lane_2,   300), 0) AS p85_speed_lane2_clamped
-    FROM {{ ref('traffic_hourly') }} AS t
-),
-
-with_features AS (
+WITH with_features AS (
 SELECT
     ------------------------------
     -- Perusavain + aikafeaturet
     ------------------------------
-    c.tms_number,
-    c.ts_hour,
-    -- w.day_of_week, -- Day of week kommentoitu pois. Sin cos-malli korvaa tämän. Voi ottaa käyttöön jos tarvitsee johonkin malliin. 
+    t.tms_number,
+    t.ts_hour,
+    -- w.day_of_week, -- Day of week kommentoitu pois. Sin cos-malli korvaa tämän. Voi ottaa käyttöön jos tarvitsee johonkin malliin.
     -- w.hour_of_day, -- Hour of day kommentoitu pois. Sin cos-malli korvaa tämän. Voi ottaa käyttöön jos tarvitsee johonkin malliin. 
 
     ---------------------------------------------------------------------
@@ -58,50 +47,50 @@ SELECT
     -- rytmiä: esim. klo 23 ja klo 0 ovat lähellä toisiaan.
     ---------------------------------------------------------------------
     -- Tunti (0–23)
-    sin(2 * pi() * EXTRACT(HOUR FROM c.ts_hour) / 24.0)      AS hour_sin,
-    cos(2 * pi() * EXTRACT(HOUR FROM c.ts_hour) / 24.0)      AS hour_cos,
+    sin(2 * pi() * EXTRACT(HOUR FROM t.ts_hour) / 24.0)      AS hour_sin,
+    cos(2 * pi() * EXTRACT(HOUR FROM t.ts_hour) / 24.0)      AS hour_cos,
 
     -- Viikonpäivä (0–6, DuckDB DOW) koodattuna syklisesti
-    sin(2 * pi() * EXTRACT(DOW FROM c.ts_hour) / 7.0)        AS weekday_sin,
-    cos(2 * pi() * EXTRACT(DOW FROM c.ts_hour) / 7.0)        AS weekday_cos,
+    sin(2 * pi() * EXTRACT(DOW FROM t.ts_hour) / 7.0)        AS weekday_sin,
+    cos(2 * pi() * EXTRACT(DOW FROM t.ts_hour) / 7.0)        AS weekday_cos,
 
     -- Kuukausi (1–12)
-    sin(2 * pi() * EXTRACT(MONTH FROM c.ts_hour) / 12.0)     AS month_sin,
-    cos(2 * pi() * EXTRACT(MONTH FROM c.ts_hour) / 12.0)     AS month_cos,
+    sin(2 * pi() * EXTRACT(MONTH FROM t.ts_hour) / 12.0)     AS month_sin,
+    cos(2 * pi() * EXTRACT(MONTH FROM t.ts_hour) / 12.0)     AS month_cos,
 
     ---------------------------------------------------------------------
     -- LIIKENNEFEATURET (VALITTU KAISTA)
     --
     -- Nopeus- ja määräfeaturet valitulta kaistalta (lane 2).
+    -- Outlierit suodatettu silver-tasolla (14-142 km/h = 0.1-99.9 percentile).
     -- Näitä käytetään pääkohteena ML-mallin opetuksessa ja arvioinnissa.
     ---------------------------------------------------------------------
-    c.vehicle_count,
-    c.avg_speed_lane2_clamped    AS avg_speed_lane_2,
-    c.median_speed_lane2_clamped AS median_speed_lane_2,
-    c.p20_speed_lane2_clamped    AS p20_speed_lane_2,
-    c.p85_speed_lane2_clamped    AS p85_speed_lane_2,
+    t.vehicle_count,
+    t.avg_speed_lane_2,
+    t.median_speed_lane_2,
+    t.p20_speed_lane_2,
+    t.p85_speed_lane_2,
 
     ---------------------------------------------------------------------
     -- LAG-FEATURET VALITULLE KAISTALLE (1h, 2h, 3h)
     --
-    -- Rajattuna välille 0–300 outlierien poistamiseksi
     -- Viivelagit antavat mallille tietoa siitä, miten nopeus on kehittynyt
     -- edellisinä tunteina samalla asemalla. Tämä parantaa aikasarjan
     -- dynamiikan oppimista (trendit, hidas reagointi, piikit).
     ---------------------------------------------------------------------
-    LAG(c.avg_speed_lane2_clamped, 1) OVER (
-        PARTITION BY c.tms_number
-        ORDER BY c.ts_hour
+    LAG(t.avg_speed_lane_2, 1) OVER (
+        PARTITION BY t.tms_number
+        ORDER BY t.ts_hour
     ) AS lag_1h_avg_speed_lane2,
 
-    LAG(c.avg_speed_lane2_clamped, 2) OVER (
-        PARTITION BY c.tms_number
-        ORDER BY c.ts_hour
+    LAG(t.avg_speed_lane_2, 2) OVER (
+        PARTITION BY t.tms_number
+        ORDER BY t.ts_hour
     ) AS lag_2h_avg_speed_lane2,
 
-    LAG(c.avg_speed_lane2_clamped, 3) OVER (
-        PARTITION BY c.tms_number
-        ORDER BY c.ts_hour
+    LAG(t.avg_speed_lane_2, 3) OVER (
+        PARTITION BY t.tms_number
+        ORDER BY t.ts_hour
     ) AS lag_3h_avg_speed_lane2,
 
     ---------------------------------------------------------------------
@@ -115,54 +104,54 @@ SELECT
     ---------------------------------------------------------------------
 
     -- 1-hour MA (vain nykyhetki, sama kuin alkuperäinen arvo)
-    AVG(c.avg_speed_lane2_clamped) OVER (
-        PARTITION BY c.tms_number
-        ORDER BY c.ts_hour
+    AVG(t.avg_speed_lane_2) OVER (
+        PARTITION BY t.tms_number
+        ORDER BY t.ts_hour
         ROWS BETWEEN 0 PRECEDING AND CURRENT ROW
     ) AS ma_1h_avg_speed_lane2,
 
-    AVG(c.vehicle_count) OVER (
-        PARTITION BY c.tms_number
-        ORDER BY c.ts_hour
+    AVG(t.vehicle_count) OVER (
+        PARTITION BY t.tms_number
+        ORDER BY t.ts_hour
         ROWS BETWEEN 0 PRECEDING AND CURRENT ROW
     ) AS ma_1h_vehicle_count,
 
     -- 3-hour MA
-    AVG(c.avg_speed_lane2_clamped) OVER (
-        PARTITION BY c.tms_number
-        ORDER BY c.ts_hour
+    AVG(t.avg_speed_lane_2) OVER (
+        PARTITION BY t.tms_number
+        ORDER BY t.ts_hour
         ROWS BETWEEN 2 PRECEDING AND CURRENT ROW
     ) AS ma_3h_avg_speed_lane2,
 
-    AVG(c.vehicle_count) OVER (
-        PARTITION BY c.tms_number
-        ORDER BY c.ts_hour
+    AVG(t.vehicle_count) OVER (
+        PARTITION BY t.tms_number
+        ORDER BY t.ts_hour
         ROWS BETWEEN 2 PRECEDING AND CURRENT ROW
     ) AS ma_3h_vehicle_count,
 
     -- 5-hour MA
-    AVG(c.avg_speed_lane2_clamped) OVER (
-        PARTITION BY c.tms_number
-        ORDER BY c.ts_hour
+    AVG(t.avg_speed_lane_2) OVER (
+        PARTITION BY t.tms_number
+        ORDER BY t.ts_hour
         ROWS BETWEEN 4 PRECEDING AND CURRENT ROW
     ) AS ma_5h_avg_speed_lane2,
 
-    AVG(c.vehicle_count) OVER (
-        PARTITION BY c.tms_number
-        ORDER BY c.ts_hour
+    AVG(t.vehicle_count) OVER (
+        PARTITION BY t.tms_number
+        ORDER BY t.ts_hour
         ROWS BETWEEN 4 PRECEDING AND CURRENT ROW
     ) AS ma_5h_vehicle_count,
 
     -- 10-hour MA
-    AVG(c.avg_speed_lane2_clamped) OVER (
-        PARTITION BY c.tms_number
-        ORDER BY c.ts_hour
+    AVG(t.avg_speed_lane_2) OVER (
+        PARTITION BY t.tms_number
+        ORDER BY t.ts_hour
         ROWS BETWEEN 9 PRECEDING AND CURRENT ROW
     ) AS ma_10h_avg_speed_lane2,
 
-    AVG(c.vehicle_count) OVER (
-        PARTITION BY c.tms_number
-        ORDER BY c.ts_hour
+    AVG(t.vehicle_count) OVER (
+        PARTITION BY t.tms_number
+        ORDER BY t.ts_hour
         ROWS BETWEEN 9 PRECEDING AND CURRENT ROW
     ) AS ma_10h_vehicle_count,
 
@@ -175,41 +164,41 @@ SELECT
     ---------------------------------------------------------------------
 
     -- 3-hour rolling std
-    STDDEV(c.avg_speed_lane2_clamped) OVER (
-        PARTITION BY c.tms_number
-        ORDER BY c.ts_hour
+    STDDEV(t.avg_speed_lane_2) OVER (
+        PARTITION BY t.tms_number
+        ORDER BY t.ts_hour
         ROWS BETWEEN 2 PRECEDING AND CURRENT ROW
     ) AS rolling_std_3h_avg_speed_lane2,
 
-    STDDEV(c.vehicle_count) OVER (
-        PARTITION BY c.tms_number
-        ORDER BY c.ts_hour
+    STDDEV(t.vehicle_count) OVER (
+        PARTITION BY t.tms_number
+        ORDER BY t.ts_hour
         ROWS BETWEEN 2 PRECEDING AND CURRENT ROW
     ) AS rolling_std_3h_vehicle_count,
 
     -- 5-hour rolling std
-    STDDEV(c.avg_speed_lane2_clamped) OVER (
-        PARTITION BY c.tms_number
-        ORDER BY c.ts_hour
+    STDDEV(t.avg_speed_lane_2) OVER (
+        PARTITION BY t.tms_number
+        ORDER BY t.ts_hour
         ROWS BETWEEN 4 PRECEDING AND CURRENT ROW
     ) AS rolling_std_5h_avg_speed_lane2,
 
-    STDDEV(c.vehicle_count) OVER (
-        PARTITION BY c.tms_number
-        ORDER BY c.ts_hour
+    STDDEV(t.vehicle_count) OVER (
+        PARTITION BY t.tms_number
+        ORDER BY t.ts_hour
         ROWS BETWEEN 4 PRECEDING AND CURRENT ROW
     ) AS rolling_std_5h_vehicle_count,
 
     -- 10-hour rolling std
-    STDDEV(c.avg_speed_lane2_clamped) OVER (
-        PARTITION BY c.tms_number
-        ORDER BY c.ts_hour
+    STDDEV(t.avg_speed_lane_2) OVER (
+        PARTITION BY t.tms_number
+        ORDER BY t.ts_hour
         ROWS BETWEEN 9 PRECEDING AND CURRENT ROW
     ) AS rolling_std_10h_avg_speed_lane2,
 
-    STDDEV(c.vehicle_count) OVER (
-        PARTITION BY c.tms_number
-        ORDER BY c.ts_hour
+    STDDEV(t.vehicle_count) OVER (
+        PARTITION BY t.tms_number
+        ORDER BY t.ts_hour
         ROWS BETWEEN 9 PRECEDING AND CURRENT ROW
     ) AS rolling_std_10h_vehicle_count,
 
@@ -232,15 +221,15 @@ SELECT
     CASE WHEN h.holiday_date IS NOT NULL THEN 1 ELSE 0 END AS is_holiday,
 
     (
-        SELECT MIN(date_diff('day', DATE(c.ts_hour), h2.holiday_date))
+        SELECT MIN(date_diff('day', DATE(t.ts_hour), h2.holiday_date))
         FROM {{ ref('holidays_raw') }} AS h2
-        WHERE h2.holiday_date >= DATE(c.ts_hour)
+        WHERE h2.holiday_date >= DATE(t.ts_hour)
     ) AS days_to_holiday,
 
     (
-        SELECT MIN(date_diff('day', h3.holiday_date, DATE(c.ts_hour)))
+        SELECT MIN(date_diff('day', h3.holiday_date, DATE(t.ts_hour)))
         FROM {{ ref('holidays_raw') }} AS h3
-        WHERE h3.holiday_date <= DATE(c.ts_hour)
+        WHERE h3.holiday_date <= DATE(t.ts_hour)
     ) AS days_from_holiday,
 
     ---------------------------------------------------------------------
@@ -302,18 +291,18 @@ SELECT
     -- Käytetään suodattamaan pois ensimmäiset 10 havaintoa per asema,
     -- joissa liukuvat keskiarvot sisältävät NULL-arvoja
     ---------------------------------------------------------------------
-    ROW_NUMBER() OVER (PARTITION BY c.tms_number ORDER BY c.ts_hour) AS rn
+    ROW_NUMBER() OVER (PARTITION BY t.tms_number ORDER BY t.ts_hour) AS rn
 
-FROM traffic_clean c
+FROM {{ ref('traffic_hourly') }} AS t
 
 -- Liitetään säätiedot samaan asemaan ja tuntiin
 LEFT JOIN {{ ref('weather_hourly') }} AS w
-  ON c.tms_number = w.tms_number
- AND c.ts_hour    = w.ts_hour
+  ON t.tms_number = w.tms_number
+ AND t.ts_hour    = w.ts_hour
 
 -- Liitetään juhlapyhät pelkän päivämäärän perusteella
 LEFT JOIN {{ ref('holidays_raw') }} AS h
-  ON DATE(c.ts_hour) = h.holiday_date
+  ON DATE(t.ts_hour) = h.holiday_date
 )
 
 ---------------------------------------------------------------------

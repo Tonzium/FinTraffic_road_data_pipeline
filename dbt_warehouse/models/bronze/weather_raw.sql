@@ -4,9 +4,66 @@
     )
 }}
 
--- Bronze layer for weather data from Open-Meteo API
--- Source: JSON files in data/staging/weather_history/
--- Each row represents one hourly weather measurement at a TMS station location
+-- =============================================================================
+-- BRONZE LAYER: Weather Raw Data
+-- =============================================================================
+--
+-- PURPOSE:
+--   Load raw weather data from Open-Meteo API for traffic station locations.
+--   This is the first layer in our data pipeline (Bronze → Silver → Gold).
+--
+-- DATA SOURCE:
+--   - JSON files from Open-Meteo Historical Weather API
+--   - Location: data/staging/weather_history/*/*/*/*.json
+--   - Each file contains hourly weather for one station/date
+--
+-- TRANSFORMATIONS APPLIED:
+--   ✓ JSON parsing and flattening (UNNEST hourly arrays)
+--   ✓ Column renaming (tmsNumber → tms_number, etc.)
+--   ✗ NO data filtering (all raw data preserved)
+--   ✗ NO outlier removal (happens in silver/gold layer)
+--   ✗ NO derived features (happens in silver layer)
+--
+-- COLUMNS INCLUDED:
+--   Station Info:
+--     - tms_number: Traffic station ID (links to traffic data)
+--     - station_name, station_latitude, station_longitude
+--     - open_meteo_latitude/longitude: API's nearest grid point
+--     - elevation, timezone
+--
+--   Temporal:
+--     - measurement_date, measurement_time (hourly)
+--
+--   Temperature (°C):
+--     - temperature_2m, dewpoint_2m, apparent_temperature
+--
+--   Precipitation (mm/cm):
+--     - precipitation, rain, snowfall, snow_depth
+--
+--   Atmospheric:
+--     - relative_humidity_2m (%)
+--     - surface_pressure (hPa)
+--     - cloud_cover (%), cloud_cover_low/mid/high (%)
+--
+--   Radiation (W/m²):
+--     - shortwave_radiation, direct_radiation, diffuse_radiation
+--
+--   Wind:
+--     - wind_speed_10m (km/h), wind_direction_10m (degrees)
+--     - wind_gusts_10m (km/h)
+--
+-- COLUMNS REMOVED:
+--   ✗ None - all API fields preserved
+--
+-- DATA QUALITY NOTES:
+--   - Raw data from Open-Meteo (high quality, reanalysis-based)
+--   - Temperature clamping happens in GOLD layer (-30 to +30°C)
+--   - Derived features (is_raining, has_snow, etc.) added in SILVER layer
+--
+-- NEXT STEP:
+--   → Silver layer (weather_hourly.sql) adds derived features and timezone conversion
+--
+-- =============================================================================
 
 WITH raw_json AS (
     SELECT

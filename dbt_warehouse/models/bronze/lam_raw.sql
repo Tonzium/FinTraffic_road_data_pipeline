@@ -2,8 +2,52 @@
     materialized='table'
 ) }}
 
--- Bronze layer: LAM traffic measurement data with properly named columns
--- Source: CSV files from Fintraffic LAM stations (385M+ rows)
+-- =============================================================================
+-- BRONZE LAYER: LAM Traffic Raw Data
+-- =============================================================================
+--
+-- PURPOSE:
+--   Load raw traffic measurement data from Fintraffic LAM (Liikenteen
+--   Automaattinen Mittaus) stations with minimal transformations.
+--   This is the first layer in our data pipeline (Bronze → Silver → Gold).
+--
+-- DATA SOURCE:
+--   - CSV files from Fintraffic LAM stations
+--   - Location: data/staging/lam_history/**/*.csv
+--   - Total records: ~385 million individual vehicle measurements
+--   - Time period: Historical traffic data
+--
+-- TRANSFORMATIONS APPLIED:
+--   ✓ Column renaming (column00 → tms_point_id, column11 → speed_kmh, etc.)
+--   ✗ NO data filtering (all raw data preserved)
+--   ✗ NO outlier removal (happens in silver layer)
+--   ✗ NO aggregation (happens in silver layer)
+--
+-- COLUMNS INCLUDED:
+--   - tms_point_id: Traffic monitoring station ID
+--   - year, ordinal_date, hour, minute, second, centisecond: Timestamp components
+--   - length_m: Vehicle length in meters
+--   - lane: Lane number
+--   - direction: Traffic direction (1 or 2)
+--   - vehicle_class: Vehicle classification code
+--   - speed_kmh: Vehicle speed in km/h (RAW, unfiltered)
+--   - faulty: Data quality flag (0=valid, 1=faulty)
+--   - total_time: Time spent in measurement zone
+--   - time_interval: Measurement interval
+--   - queue_start: Queue detection flag
+--
+-- COLUMNS REMOVED:
+--   ✗ None - all raw columns preserved
+--
+-- DATA QUALITY NOTES:
+--   - Contains faulty measurements (faulty=1)
+--   - Contains speed outliers (some >200 km/h, some <10 km/h)
+--   - Filtering happens in SILVER layer (traffic_hourly.sql)
+--
+-- NEXT STEP:
+--   → Silver layer (traffic_hourly.sql) aggregates to hourly level and filters outliers
+--
+-- =============================================================================
 
 WITH raw_csv AS (
     SELECT

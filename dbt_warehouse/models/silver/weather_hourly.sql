@@ -2,14 +2,63 @@
     materialized='table'
 ) }}
 
--- Silver layer: Clean hourly weather data
--- Source: bronze.weather_raw (Open-Meteo API)
--- Provides cleaned weather observations with derived features
-
--- Time handled by DuckDB
--- Winter UTC+2 hours
--- Summer UTC+3 hours
--- important that traffic_hourly.sql and weather_hourly.sql times match
+-- =============================================================================
+-- SILVER LAYER: Hourly Weather Data (Cleaned & Enhanced)
+-- =============================================================================
+--
+-- PURPOSE:
+--   Transform raw weather data into clean hourly observations with derived
+--   features and proper timezone handling to match traffic data.
+--   This is the second layer in our data pipeline (Bronze → Silver → Gold).
+--
+-- DATA SOURCE:
+--   - bronze.weather_raw (Open-Meteo Historical Weather API)
+--
+-- KEY TRANSFORMATIONS:
+--   ✓ Timezone conversion: UTC → Europe/Helsinki (handles DST automatically)
+--      - Winter: UTC+2 hours
+--      - Summer: UTC+3 hours
+--      - CRITICAL: Must match traffic_hourly.sql timezone for JOIN operations
+--   ✓ NULL handling: precipitation/rain/snowfall NULL → 0
+--   ✓ Derived features: heat_index, is_precipitating, has_snow, is_raining, is_daylight, wind_category
+--   ✓ Time features: hour_of_day, day_of_week
+--
+-- FILTERS APPLIED:
+--   ✓ NULL timestamp removal: WHERE measurement_time IS NOT NULL
+--   ✗ NO outlier filtering on temperature (happens in gold layer: -30 to +30°C)
+--   ✗ NO data aggregation (already hourly from API)
+--
+-- DERIVED FEATURES CREATED:
+--   - heat_index: "Feels like" temperature combining temp & humidity
+--   - is_precipitating: Boolean flag (precipitation > 0)
+--   - has_snow: Boolean flag (snowfall > 0 OR snow_depth > 0)
+--   - is_raining: Boolean flag (rain > 0)
+--   - is_daylight: Boolean flag (shortwave_radiation > 10 W/m²)
+--   - wind_category: Categorical (Calm/Light/Moderate/Strong/Storm)
+--   - hour_of_day: 0-23 (local time)
+--   - day_of_week: 0-6 (0=Sunday, local time)
+--
+-- COLUMNS PRESERVED (from bronze):
+--   - Station info: tms_number, station_name, coordinates
+--   - Temperature: temperature_2m, dewpoint_2m, apparent_temperature, relative_humidity_2m
+--   - Precipitation: precipitation, rain, snowfall, snow_depth
+--   - Atmospheric: surface_pressure, cloud_cover (and layers)
+--   - Radiation: shortwave_radiation, direct_radiation, diffuse_radiation
+--   - Wind: wind_speed_10m, wind_direction_10m, wind_gusts_10m
+--   - Location: open_meteo coordinates, elevation, timezone
+--
+-- COLUMNS REMOVED:
+--   ✗ local_time: Only ts_hour (truncated) kept for efficiency
+--
+-- DATA QUALITY:
+--   - High quality reanalysis data from Open-Meteo
+--   - No missing hours (API provides complete timeseries)
+--   - Timezone properly aligned with traffic data for JOIN
+--
+-- NEXT STEP:
+--   → Gold layer (traffic_and_weather_lane2.sql) joins with traffic, adds features
+--
+-- =============================================================================
 
 with cleaned as (
     select
