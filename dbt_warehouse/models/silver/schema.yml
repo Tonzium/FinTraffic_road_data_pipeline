@@ -4,13 +4,6 @@ models:
   - name: traffic_hourly
     description: "Hourly aggregated traffic data (vt4 focus) with lane-level metrics"
 
-   
-    columns:
-      - name: ts_hour
-        description: "Hour bucket (timestamp truncated to hour)"
-        tests:
-          - not_null
-
     columns:
       - name: ts_hour
         description: "Hour bucket (timestamp truncated to hour)"
