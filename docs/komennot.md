@@ -33,6 +33,10 @@ Voit myös kokeilla interaktiivista bash-sessiota:
 
 ### 2.1 Datan latauskomennot
 
+### Kaikki data
+```bash
+docker compose exec app uv run src/ingestor/main.py --segment vt4 --start 2025-08-09 --end 2025-12-02 --types lam weather
+```
 #### Fintraffic data (asemat)
 ```bash
 docker compose exec app uv run src/ingestor/fintraffic.py
