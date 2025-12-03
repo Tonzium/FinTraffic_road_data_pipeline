@@ -14,8 +14,9 @@
 --
 -- DATA SOURCE:
 --   - JSON files from Open-Meteo Historical Weather API
---   - Location: data/staging/weather_history/*/*/*/*.json
+--   - Location: data/staging/{{ var('road') }}/weather/**/*.json
 --   - Each file contains hourly weather for one station/date
+--   - Road: Configured via dbt_project.yml vars.road (default: vt4)
 --
 -- TRANSFORMATIONS APPLIED:
 --   ✓ JSON parsing and flattening (UNNEST hourly arrays)
@@ -98,7 +99,7 @@ WITH raw_json AS (
         UNNEST(open_meteo.hourly.wind_speed_10m) AS wind_speed_10m,
         UNNEST(open_meteo.hourly.wind_direction_10m) AS wind_direction_10m,
         UNNEST(open_meteo.hourly.wind_gusts_10m) AS wind_gusts_10m
-    FROM read_json_auto('data/staging/weather_history/*/*/*/*.json')
+    FROM read_json_auto('data/staging/{{ var('road') }}/weather/*/*/*/*.json')
 )
 
 SELECT

@@ -13,9 +13,10 @@
 --
 -- DATA SOURCE:
 --   - CSV files from Fintraffic LAM stations
---   - Location: data/staging/lam_history/**/*.csv
+--   - Location: data/staging/{{ var('road') }}/lam/**/*.csv
 --   - Total records: ~385 million individual vehicle measurements
 --   - Time period: Historical traffic data
+--   - Road: Configured via dbt_project.yml vars.road (default: vt4)
 --
 -- TRANSFORMATIONS APPLIED:
 --   ✓ Column renaming (column00 → tms_point_id, column11 → speed_kmh, etc.)
@@ -54,7 +55,7 @@ WITH raw_csv AS (
         column00, column01, column02, column03, column04, column05,
         column06, column07, column08, column09, column10, column11,
         column12, column13, column14, column15
-    FROM read_csv_auto('data/staging/lam_history/**/*.csv',
+    FROM read_csv_auto('data/staging/{{ var('road') }}/lam//*/*/*/*.csv',
                        delim=';',
                        header=false,
                        names=['column00', 'column01', 'column02', 'column03',
