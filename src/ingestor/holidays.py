@@ -4,7 +4,7 @@ Suomen lakisääteisten vapaapäivien (Public Holidays) ingestointi Nager.Date -
 
 Tämä moduuli tarjoaa komentoriviltä ajettavan työkalun, jonka avulla voidaan
 ladata Suomen yleiset juhlapäivät Nager.Date -rajapinnasta ja tallentaa ne
-yhteen JSON-tiedostoon valituilta vuosilta.
+vuosikohtaisiin JSON-tiedostoihin valituilta vuosilta.
 
 Datalähde
 ---------
@@ -15,7 +15,6 @@ Käytetään rajapintaa:
     /api/v3/PublicHolidays/{year}/{countryCode}
 
 Tässä työkalussa maatunnus on kiinteästi "FI" (Suomi).
-Ei tarvita muita maita, koska kaikki muu data on myös vain suomessa.
 
 Käyttö
 ------
@@ -26,10 +25,9 @@ Ajaminen `uv`:n kautta:
 Komento:
 
 1. Hakee kaikki pyhäpäivät vuosilta väliltä [start, end], esim. 2020 - 2025.
-2. Yhdistää kaikki tulokset yhdeksi listaksi.
-3. Tallentaa listan UTF-8-koodattuun JSON-tiedostoon:
+2. Tallentaa jokaisen vuoden omaan JSON-tiedostoonsa:
 
-    data/bronze/holidays/holidays_<start>_<end>.json
+    data/staging/holiday/<year>.json
 
 Esimerkkirivi JSON-tiedostossa
 ------------------------------
@@ -50,7 +48,7 @@ Esimerkkirivi JSON-tiedostossa
 Tarkoitus
 ---------
 Skripti on tarkoitettu käytettäväksi osana data-ingestointiputkea
-(“bronze”-kerros). Tulostiedosto voidaan myöhemmin lukea DuckDB:hen,
+(“staging”-kerros). Tulostiedosto voidaan myöhemmin lukea DuckDB:hen,
 dbt-malleihin tai muihin jatkokäsittelyvaiheisiin.
 """
 
@@ -66,8 +64,9 @@ import requests
 #: Nager.Date -rajapinnan perus-URL.
 BASE_URL = "https://date.nager.at/api/v3/PublicHolidays"
 
-#: Kohdekansio, johon jokaisen vuoden tiedosto tallennetaan.
-OUTPUT_DIR = Path("data/staging/holiday")
+#: Projektijuuri ja kohdekansio pyhäpäiville
+PROJECT_DIR = Path(__file__).resolve().parents[2]
+OUTPUT_DIR = PROJECT_DIR / "data" / "staging" / "holiday"
 
 
 def fetch_holidays_for_year(year: int, country: str = "FI") -> List[dict]:
@@ -95,7 +94,6 @@ def fetch_holidays_for_year(year: int, country: str = "FI") -> List[dict]:
             - "types"
 
         Jos haku epäonnistuu, palautetaan tyhjä lista.
-
     """
     url = f"{BASE_URL}/{year}/{country}"
     print(f"[INFO] Haetaan vuoden {year} pyhäpäivät...")
@@ -103,7 +101,7 @@ def fetch_holidays_for_year(year: int, country: str = "FI") -> List[dict]:
     try:
         resp = requests.get(url, timeout=30)
         resp.raise_for_status()
-    except Exception as e:
+    except Exception as e:  # noqa: BLE001
         print(f"[ERROR] Vuoden {year} pyhäpäivien haku epäonnistui: {e}")
         return []
 
@@ -136,6 +134,30 @@ def save_year_to_json(year: int, data: List[dict]) -> None:
     print(f"[INFO] Tallennettu {len(data)} pyhäpäivää tiedostoon {out_file}")
 
 
+def ingest_holidays(start_year: int, end_year: int, country: str = "FI") -> None:
+    """
+    Hakee ja tallentaa pyhäpäivät vuosiväliltä [start_year, end_year].
+
+    Tätä funktiota voidaan kutsua sekä komentoriviltä (main) että
+    unified entry pointin (main.py) kautta.
+
+    Parametrit
+    ----------
+    start_year : int
+        Alkuvuosi (mukaan lukien).
+    end_year : int
+        Loppuvuosi (mukaan lukien).
+    country : str
+        Maatunnus, oletus "FI".
+    """
+    if start_year > end_year:
+        raise ValueError("start_year ei voi olla suurempi kuin end_year")
+
+    for year in range(start_year, end_year + 1):
+        holidays = fetch_holidays_for_year(year, country=country)
+        save_year_to_json(year, holidays)
+
+
 def main() -> None:
     """
     Komentorivityökalun pääfunktio.
@@ -143,9 +165,7 @@ def main() -> None:
     Tämä funktio:
     1. Parsii --start ja --end parametrit.
     2. Varmistaa, että start <= end.
-    3. Iteroi vuosivälin yli.
-    4. Hakee jokaisen vuoden pyhäpäivät.
-    5. Tallentaa jokaisen vuoden omaan JSON-tiedostoon.
+    3. Kutsuu ingest_holidays(start, end).
     """
     parser = argparse.ArgumentParser(
         description="Lataa Suomen yleiset pyhäpäivät vuosittain omiin tiedostoihin."
@@ -154,15 +174,12 @@ def main() -> None:
     parser.add_argument("--end", required=True, type=int, help="Loppuvuosi")
 
     args = parser.parse_args()
-    start, end = args.start, args.end
 
-    if start > end:
-        print("[ERROR] Alkuvuosi ei voi olla suurempi kuin loppuvuosi.")
+    try:
+        ingest_holidays(args.start, args.end)
+    except ValueError as e:
+        print(f"[ERROR] {e}")
         sys.exit(1)
-
-    for year in range(start, end + 1):
-        holidays = fetch_holidays_for_year(year)
-        save_year_to_json(year, holidays)
 
 
 if __name__ == "__main__":
