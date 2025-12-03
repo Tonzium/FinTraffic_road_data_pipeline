@@ -1,15 +1,14 @@
 #!/usr/bin/env python3
 """
-Open-Meteo Historical Weather Ingestion (VT4 stations)
-======================================================
+Open-Meteo Historical Weather Ingestion (segmentoidut TMS-asemat)
+=================================================================
 
-Tämä skripti hakee tuntitasoisen säädatan kaikille VT4:n varrella oleville
-TMS-asemille (Traffic Measurement Station), ja tallentaa tulokset
-päiväkohtaisiin JSON-tiedostoihin.
+Tämä skripti hakee tuntitasoisen säädatan yhdelle segmentille
+(esim. VT4:n varrella olevat TMS-asemat).
 
-Muoto tallennukselle (A-rakenne):
+Muoto tallennukselle:
 
-    data/staging/weather_history/<YYYY>/<MM>/<DD>/<tms>.json
+    data/staging/<segment>/weather/<YYYY>/<MM>/<DD>/<tms>.json
 
 JSON sisältää:
 
@@ -22,16 +21,22 @@ JSON sisältää:
         "open_meteo": { ... Open-Meteo API:n vastauksen alijoukko tälle päivälle ... }
     }
 
-HUOM:
-- Käytetään Open-Meteon historiallisen sään rajapintaa (archive-api).
-- Yksi API-kutsu kattaa koko pyydetyn aikavälin per asema (esim. vuosi).
-- Vastauksesta pilkotaan tuntidata päiviksi ja tallennetaan päiväkohtaisiin tiedostoihin.
-- Päiville, joilta tiedosto on jo olemassa, ei haeta uudestaan.
-- Mukana on yksinkertainen retry/backoff 429- ja 5xx-tilanteille.
-- Käyttöehdot: https://open-meteo.com/en/terms
+Asemametadata:
+- yhteinen stations-tiedosto: data/staging/stations/stations_raw*.json
+- asemat filtteröidään nimen prefixin perusteella, esim. "vt4_"
 
 Käyttö:
-    uv run src/ingestor/weather_history1.py --start 2023-01-01 --end 2023-12-31
+    uv run src/ingestor/weather_history1.py \
+        --segment vt4 \
+        --start 2023-01-01 \
+        --end 2023-12-31
+
+    # unified entry pointin kautta:
+    uv run src/ingestion/main.py \
+        --segment vt4 \
+        --start 2023-01-01 \
+        --end 2023-12-31 \
+        --types weather
 """
 
 import argparse
@@ -48,11 +53,18 @@ import requests
 # -------------------------
 PROJECT_DIR = Path(__file__).resolve().parents[2]
 
-# A-rakenne: data/staging/weather_history/YYYY/MM/DD/<tms>.json
-STAGING_DIR = PROJECT_DIR / "data" / "staging" / "weather_history"
-
-# Asema-metadata (stations_raw*.json)
+# Yhteinen asemametadata:
+# data/staging/stations/stations_raw*.json
 STATIONS_DIR = PROJECT_DIR / "data" / "staging" / "stations"
+
+
+def get_weather_root(segment: str) -> Path:
+    """
+    Palauttaa segmenttikohtaisen weather-juuren:
+        data/staging/<segment>/weather
+    """
+    return PROJECT_DIR / "data" / "staging" / segment.lower() / "weather"
+
 
 # -------------------------
 # Open-Meteo API
@@ -86,8 +98,13 @@ HOURLY_VARS = ",".join(
 # -------------------------
 # Station metadata
 # -------------------------
-def load_vt4_stations() -> List[Dict]:
-    """Lataa VT4-asemat station-metadata JSONista."""
+def load_segment_stations(segment: str) -> List[Dict]:
+    """
+    Lataa yhteisestä stations-tiedostosta aseman, ja filtteröi annetulle segmentille.
+
+    Oletus: aseman nimi on muotoa "<segment>_Oulu_Kaakkuri_LML"
+    → esim. segment = "vt4" → prefix "vt4_"
+    """
     files = list(STATIONS_DIR.rglob("stations_raw*.json"))
     if not files:
         raise FileNotFoundError(
@@ -99,7 +116,10 @@ def load_vt4_stations() -> List[Dict]:
     raw = json.loads(latest.read_text(encoding="utf-8"))
 
     features = raw.get("features", [])
-    vt4 = []
+    stations: List[Dict] = []
+
+    seg = segment.lower()
+    prefix = f"{seg}_"
 
     for f in features:
         props = f.get("properties", {})
@@ -110,11 +130,10 @@ def load_vt4_stations() -> List[Dict]:
         if not coords or len(coords) < 2:
             continue
 
-        # Suodatetaan vain VT4-asemat nimen perusteella
-        if "vt4" not in name:
+        if not name.startswith(prefix):
             continue
 
-        vt4.append(
+        stations.append(
             {
                 "tmsNumber": props.get("tmsNumber"),
                 "name": props.get("name"),
@@ -123,8 +142,11 @@ def load_vt4_stations() -> List[Dict]:
             }
         )
 
-    print(f"[INFO] Loaded {len(vt4)} VT4 stations from {latest.name}.")
-    return vt4
+    print(
+        f"[INFO] Loaded {len(stations)} stations for segment '{segment}' "
+        f"from {latest.name}."
+    )
+    return stations
 
 
 # -------------------------
@@ -139,7 +161,7 @@ def fetch_weather_range(
 ) -> Optional[dict]:
     """
     Hakee Open-Meteon historiallisen sään yhdelle asemalle
-    aikaväliltä [start_date, end_date], esim. koko vuodelle.
+    aikaväliltä [start_date, end_date].
 
     Palauttaa koko vastauksen JSONina (tai None jos 400 Bad Request
     tarkoittaa 'ei dataa').
@@ -254,13 +276,18 @@ def split_open_meteo_by_day(payload: dict) -> Dict[str, dict]:
 # -------------------------
 # Tallennus
 # -------------------------
-def save_weather_json(daily_payload: dict, date_str: str, station: dict) -> None:
-    """Tallentaa yhden päivän säädatan tiedostoon A-rakenteella."""
+def save_weather_json(
+    daily_payload: dict,
+    date_str: str,
+    station: dict,
+    segment: str,
+) -> None:
+    """Tallentaa yhden päivän säädatan tiedostoon segmenttikohtaisella rakenteella."""
     year = date_str[:4]
     month = date_str[5:7]
     day = date_str[8:10]
 
-    outdir = STAGING_DIR / year / month / day
+    outdir = get_weather_root(segment) / year / month / day
     outdir.mkdir(parents=True, exist_ok=True)
 
     outfile = outdir / f"{station['tmsNumber']}.json"
@@ -281,9 +308,10 @@ def save_weather_json(daily_payload: dict, date_str: str, station: dict) -> None
 # -------------------------
 # Aikavälin prosessointi asema kerrallaan
 # -------------------------
-def ingest_range(start: str, end: str) -> None:
-    """Hakee säädatan kaikille VT4-asemille aikaväliltä [start, end]."""
-    stations = load_vt4_stations()
+def ingest_range(start: str, end: str, segment: str = "vt4") -> None:
+    """Hakee säädatan kaikille segmentin asemille aikaväliltä [start, end]."""
+    seg = segment.lower()
+    stations = load_segment_stations(seg)
 
     start_dt = datetime.fromisoformat(start).date()
     end_dt = datetime.fromisoformat(end).date()
@@ -291,7 +319,7 @@ def ingest_range(start: str, end: str) -> None:
         raise ValueError("end must be >= start")
 
     print(
-        f"[INFO] Ingesting Open-Meteo weather for VT4 stations "
+        f"[INFO] Ingesting Open-Meteo weather for segment '{seg}' "
         f"{start_dt}..{end_dt} ({len(stations)} stations)"
     )
 
@@ -310,7 +338,7 @@ def ingest_range(start: str, end: str) -> None:
             year = date_str[:4]
             month = date_str[5:7]
             day = date_str[8:10]
-            outfile = STAGING_DIR / year / month / day / f"{tms}.json"
+            outfile = get_weather_root(seg) / year / month / day / f"{tms}.json"
             if not outfile.exists():
                 missing_dates.append(curr)
             curr += timedelta(days=1)
@@ -361,12 +389,12 @@ def ingest_range(start: str, end: str) -> None:
                     f"on {date_str}"
                 )
                 continue
-            save_weather_json(daily_payloads[date_str], date_str, st)
+            save_weather_json(daily_payloads[date_str], date_str, st, seg)
 
         # Kevyt tauko asemien välillä
         time.sleep(0.3)
 
-    print("\n[OK] Open-Meteo VT4 weather history ingest DONE.")
+    print(f"\n[OK] Open-Meteo weather history ingest DONE for segment '{seg}'.")
 
 
 # -------------------------
@@ -374,13 +402,18 @@ def ingest_range(start: str, end: str) -> None:
 # -------------------------
 def main() -> None:
     parser = argparse.ArgumentParser(
-        description="Open-Meteo historical weather for VT4 LAM stations"
+        description="Open-Meteo historical weather for TMS stations by segment"
     )
     parser.add_argument("--start", required=True, help="YYYY-MM-DD")
     parser.add_argument("--end", required=True, help="YYYY-MM-DD")
+    parser.add_argument(
+        "--segment",
+        default="vt4",
+        help="Tie-/segmenttitunnus, esim. vt4, vt5, kt79… (default: vt4)",
+    )
     args = parser.parse_args()
 
-    ingest_range(args.start, args.end)
+    ingest_range(args.start, args.end, segment=args.segment)
 
 
 if __name__ == "__main__":

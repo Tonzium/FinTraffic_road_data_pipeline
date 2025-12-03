@@ -1,15 +1,26 @@
 #!/usr/bin/env python3
 """
-Fintraffic LAM History Ingest (VT4-filtered)
-============================================
+Fintraffic LAM History Ingest (segmenttikohtainen, esim. VT4)
+=============================================================
 
 Päivitykset:
-- A-rakenne: data/staging/lam_history/<YYYY>/<MM>/<DD>/
+- A-rakenne: data/staging/<segment>/lam/<YYYY>/<MM>/<DD>/
 - Rate limit: sleep(0.2) jokaisen aseman noudon välissä
-- Ei muita muutoksia
+- Asemametadata: data/staging/stations/stations_raw*.json
+- Asemat filtteröidään nimen prefixin perusteella, esim. "vt4_"
 
-Käyttö:
-    uv run src/ingestor/fintraffichistory.py --start 2023-01-01 --end 2023-01-03
+Käyttö (esimerkkejä):
+    uv run src/ingestor/fintraffichistory.py \
+        --segment vt4 \
+        --start 2023-01-01 \
+        --end 2023-01-03
+
+    # unified entry pointin kautta:
+    uv run src/ingestion/main.py \
+        --segment vt4 \
+        --start 2023-01-01 \
+        --end 2023-01-03 \
+        --types lam
 """
 
 import argparse
@@ -18,18 +29,24 @@ import requests
 import time
 from datetime import datetime, timedelta
 from pathlib import Path
-
+from typing import List, Dict
 
 # --------------------------------------------------------------------
 # Polut
 # --------------------------------------------------------------------
 PROJECT_DIR = Path(__file__).resolve().parents[2]
 
-# Rakenne A:
-# lam_history/YYYY/MM/DD/lamraw_<tms>.csv
-STAGING_DIR = PROJECT_DIR / "data" / "staging" / "lam_history"
-
+# Asema-metadata kaikille segmenteille:
+# data/staging/stations/stations_raw*.json
 STATIONS_DIR = PROJECT_DIR / "data" / "staging" / "stations"
+
+
+def get_lam_root(segment: str) -> Path:
+    """
+    Palauttaa segmenttikohtaisen LAM-juuren:
+        data/staging/<segment>/lam
+    """
+    return PROJECT_DIR / "data" / "staging" / segment.lower() / "lam"
 
 
 # --------------------------------------------------------------------
@@ -43,18 +60,27 @@ BASE = "https://tie.digitraffic.fi/api/tms/v1/history/raw"
 
 
 # --------------------------------------------------------------------
-# Load stations + VT4 filter
+# Load stations + segment filter
 # --------------------------------------------------------------------
-def load_stations():
+def load_stations(segment: str) -> List[Dict]:
+    """
+    Lataa asemametadata-yhteistiedostosta, ja filtteröi annetulle segmentille.
+
+    Oletus: aseman nimi on muotoa "<segment>_Oulu_Kaakkuri_LML"
+    → esim. segment = "vt4" → prefix "vt4_"
+    """
     json_files = list(STATIONS_DIR.rglob("stations_raw*.json"))
     if not json_files:
-        raise FileNotFoundError("Stations JSON not found in data/staging/stations")
+        raise FileNotFoundError(f"Stations JSON not found in {STATIONS_DIR}")
 
     latest = max(json_files)
-    raw = json.loads(latest.read_text())
+    raw = json.loads(latest.read_text(encoding="utf-8"))
 
     features = raw.get("features", [])
-    vt4 = []
+    filtered: List[Dict] = []
+
+    seg = segment.lower()
+    prefix = f"{seg}_"
 
     for f in features:
         props = f.get("properties", {})
@@ -65,18 +91,24 @@ def load_stations():
         if not coords or len(coords) < 2:
             continue
 
-        if "vt4" not in name:
+        # Filtteröinti tiestön mukaan nimen perusteella
+        if not name.startswith(prefix):
             continue
 
-        vt4.append({
-            "tmsNumber": props.get("tmsNumber"),
-            "name": props.get("name"),
-            "lat": coords[1],
-            "lon": coords[0],
-        })
+        filtered.append(
+            {
+                "tmsNumber": props.get("tmsNumber"),
+                "name": props.get("name"),
+                "lat": coords[1],
+                "lon": coords[0],
+            }
+        )
 
-    print(f"[INFO] Loaded {len(vt4)} VT4 stations from metadata.")
-    return vt4
+    print(
+        f"[INFO] Loaded {len(filtered)} stations for segment '{segment}' "
+        f"from metadata {latest.name}."
+    )
+    return filtered
 
 
 # --------------------------------------------------------------------
@@ -84,36 +116,49 @@ def load_stations():
 # --------------------------------------------------------------------
 def fetch_lam_csv(tms: int, year_short: int, day_num: int) -> str | None:
     url = f"{BASE}/lamraw_{tms}_{year_short}_{day_num}.csv"
-    resp = requests.get(url, headers=HEADERS, timeout=30)
-
-    if resp.status_code == 404:
-        return None
-
-    resp.raise_for_status()
-    return resp.text
-
+    
+    try:
+        resp = requests.get(url, headers=HEADERS, timeout=30)
+        
+        # Sekä 404 että 403 tarkoittavat Digitrafficissa: "tätä dataa ei ole"
+        if resp.status_code in (403, 404):
+            print(f"[SKIP] {resp.status_code} – ei dataa: lamraw_{tms}_{year_short}_{day_num}.csv")
+            return None
+            
+        resp.raise_for_status()
+        return resp.text
+        
+    except requests.RequestException as e:
+        print(f"[ERROR] Verkko-ongelma asemalla {tms}: {e}")
+        raise
 
 # --------------------------------------------------------------------
 # Päivän ingestointi
 # --------------------------------------------------------------------
-def ingest_day(date: datetime, stations: list[dict]):
+def ingest_day(date: datetime, stations: List[Dict], segment: str) -> None:
     date_str = date.strftime("%Y-%m-%d")
     year = date.strftime("%Y")
     month = date.strftime("%m")
     day = date.strftime("%d")
 
-    # A-rakenne: YYYY/MM/DD/
-    outdir = STAGING_DIR / year / month / day
+    outdir = get_lam_root(segment) / year / month / day
     outdir.mkdir(parents=True, exist_ok=True)
 
     year_short = int(date.strftime("%y"))
     day_num = int(date.strftime("%j"))
 
-    print(f"\n=== Ingesting {date_str} ===")
+    print(f"\n=== Ingesting {date_str} for segment {segment} ===")
 
     for i, st in enumerate(stations, 1):
         tms = st["tmsNumber"]
-        print(f"[{i}/{len(stations)}] Fetching LAM {tms} (VT4)…")
+        outfile = outdir / f"lamraw_{tms}.csv"
+
+        # 👇 UUSI: skipataan jos tiedosto on jo olemassa
+        if outfile.exists():
+            print(f"[{i}/{len(stations)}] SKIP {tms} ({st['name']}) – file already exists.")
+            continue
+
+        print(f"[{i}/{len(stations)}] Fetching LAM {tms} ({st['name']})…")
 
         csv_data = fetch_lam_csv(tms, year_short, day_num)
         if not csv_data:
@@ -121,42 +166,52 @@ def ingest_day(date: datetime, stations: list[dict]):
             time.sleep(0.2)
             continue
 
-        outfile = outdir / f"lamraw_{tms}.csv"
         outfile.write_text(csv_data, encoding="utf-8")
-
         print(f"[OK] Saved → {outfile}")
 
-        # --- RATE LIMIT PROTECTION ---
         time.sleep(0.2)
+
 
 
 # --------------------------------------------------------------------
 # Ajanjakson ingestointi
 # --------------------------------------------------------------------
-def ingest_range(start: str, end: str):
+def ingest_range(start: str, end: str, segment: str = "vt4") -> None:
+    """
+    Ingestoi LAM-historian annetulle segmentille aikavälillä [start, end].
+    """
     start_dt = datetime.fromisoformat(start)
-    end_dt   = datetime.fromisoformat(end)
+    end_dt = datetime.fromisoformat(end)
 
-    stations = load_stations()
+    if end_dt < start_dt:
+        raise ValueError("end must be >= start")
+
+    seg = segment.lower()
+    stations = load_stations(seg)
 
     curr = start_dt
     while curr <= end_dt:
-        ingest_day(curr, stations)
+        ingest_day(curr, stations, seg)
         curr += timedelta(days=1)
 
-    print("\n[OK] All VT4 LAM history ingested.")
+    print(f"\n[OK] All LAM history ingested for segment {seg}.")
 
 
 # --------------------------------------------------------------------
 # CLI
 # --------------------------------------------------------------------
-def main():
-    parser = argparse.ArgumentParser(description="Fintraffic VT4 LAM history ingestion")
-    parser.add_argument("--start", required=True)
-    parser.add_argument("--end", required=True)
+def main() -> None:
+    parser = argparse.ArgumentParser(description="Fintraffic LAM history ingestion")
+    parser.add_argument("--start", required=True, help="YYYY-MM-DD")
+    parser.add_argument("--end", required=True, help="YYYY-MM-DD")
+    parser.add_argument(
+        "--segment",
+        default="vt4",
+        help="Tie-/segmenttitunnus, esim. vt4, vt5, kt79… (default: vt4)",
+    )
     args = parser.parse_args()
 
-    ingest_range(args.start, args.end)
+    ingest_range(args.start, args.end, segment=args.segment)
 
 
 # --------------------------------------------------------------------
