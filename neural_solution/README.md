@@ -2,17 +2,11 @@
 
 This folder contains a Deep Learning solution for traffic speed prediction using TensorFlow.
 
-## Setup
-
-1.  Ensure you are running in the provided Dev Container.
-2.  Install dependencies:
-    ```bash
-    pip install -r requirements.txt
-    ```
-3.  **Data Access**: Expects database at: `../data/warehouse/warehouse.duckdb`.
-and table name: gold.traffic_and_weather_lane_{number}
-
 ## Running the Training
+
+First start running in the provided Dev Container and install environment and libraries manually
+
+OR build docker with the following instructions:
 
 First build docker
 ```bash
