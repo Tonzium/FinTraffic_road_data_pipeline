@@ -283,3 +283,105 @@ models:
 
       - name: holiday_types
         description: "Array of holiday types (e.g., ['Public'])"
+
+  - name: weather_forecast_raw
+    description: "16-day weather forecast data from Open-Meteo API for traffic predictions"
+    columns:
+      - name: tms_number
+        description: "Traffic Measurement System station number"
+        tests:
+          - not_null
+
+      - name: station_name
+        description: "Station name (e.g., vt4_Jakomäki)"
+        tests:
+          - not_null
+
+      - name: station_latitude
+        description: "TMS station latitude coordinate"
+        tests:
+          - not_null
+
+      - name: station_longitude
+        description: "TMS station longitude coordinate"
+        tests:
+          - not_null
+
+      - name: open_meteo_latitude
+        description: "Open-Meteo forecast grid point latitude (may differ from station)"
+
+      - name: open_meteo_longitude
+        description: "Open-Meteo forecast grid point longitude (may differ from station)"
+
+      - name: elevation
+        description: "Elevation above sea level in meters"
+
+      - name: timezone
+        description: "Timezone for measurements (GMT)"
+
+      - name: measurement_date
+        description: "Date of forecast (YYYY-MM-DD)"
+        tests:
+          - not_null
+
+      - name: measurement_time
+        description: "Timestamp of forecast hour (ISO8601 format)"
+        tests:
+          - not_null
+
+      - name: temperature_2m
+        description: "Forecast air temperature at 2m height (°C)"
+
+      - name: dewpoint_2m
+        description: "Forecast dew point temperature at 2m height (°C)"
+
+      - name: apparent_temperature
+        description: "Forecast feels-like temperature considering wind and humidity (°C)"
+
+      - name: relative_humidity_2m
+        description: "Forecast relative humidity at 2m height (%)"
+
+      - name: precipitation
+        description: "Forecast total precipitation including rain and snow (mm)"
+
+      - name: rain
+        description: "Forecast liquid rain amount (mm)"
+
+      - name: snowfall
+        description: "Forecast snowfall amount (cm)"
+
+      - name: snow_depth
+        description: "Forecast snow depth on ground (m)"
+
+      - name: surface_pressure
+        description: "Forecast atmospheric surface pressure (hPa)"
+
+      - name: cloud_cover
+        description: "Forecast total cloud cover (%)"
+
+      - name: cloud_cover_low
+        description: "Forecast low-level cloud cover (%)"
+
+      - name: cloud_cover_mid
+        description: "Forecast mid-level cloud cover (%)"
+
+      - name: cloud_cover_high
+        description: "Forecast high-level cloud cover (%)"
+
+      - name: shortwave_radiation
+        description: "Forecast shortwave solar radiation at surface (W/m²)"
+
+      - name: direct_radiation
+        description: "Forecast direct solar radiation (W/m²)"
+
+      - name: diffuse_radiation
+        description: "Forecast diffuse solar radiation (W/m²)"
+
+      - name: wind_speed_10m
+        description: "Forecast wind speed at 10m height (km/h)"
+
+      - name: wind_direction_10m
+        description: "Forecast wind direction at 10m height (degrees, 0-360°)"
+
+      - name: wind_gusts_10m
+        description: "Forecast maximum wind gust speed at 10m height (km/h)"

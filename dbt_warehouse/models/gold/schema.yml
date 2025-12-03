@@ -282,3 +282,67 @@ models:
         description: Elevation.
       - name: timezone
         description: Timezone.
+
+  - name: forecast_features
+    description: >
+      Gold-level, ML-ready forecast features for traffic speed prediction (16-day ahead).
+      Contains weather forecasts with cyclic time encodings and holiday features,
+      matching the feature structure of training data (traffic_and_weather_lane*).
+      Ready for direct input into trained LSTM/Transformer models for inference.
+
+    # Grain: one row per tms_number per forecast hour
+    tests:
+      - dbt_utils.unique_combination_of_columns:
+          combination_of_columns:
+            - tms_number
+            - ts_hour
+
+    columns:
+      - name: tms_number
+        description: Traffic measurement station identifier
+        tests:
+          - not_null
+          - relationships:
+              to: ref('dim_station')
+              field: tms_number
+
+      - name: ts_hour
+        description: Forecast hour timestamp (up to 16 days ahead)
+        tests:
+          - not_null
+
+      # Cyclic time features
+      - name: hour_sin
+        description: Sine-transformed hourly cycle (0-23)
+      - name: hour_cos
+        description: Cosine-transformed hourly cycle (0-23)
+      - name: weekday_sin
+        description: Sine-transformed weekly cycle (0-6)
+      - name: weekday_cos
+        description: Cosine-transformed weekly cycle (0-6)
+      - name: month_sin
+        description: Sine-transformed annual cycle (1-12)
+      - name: month_cos
+        description: Cosine-transformed annual cycle (1-12)
+
+      # Weather features
+      - name: temperature
+        description: Forecast temperature clamped to [-30, 30]°C
+      - name: precipitation
+        description: Forecast precipitation (mm)
+      - name: is_daylight
+        description: Forecast daylight indicator (radiation > 10 W/m²)
+      - name: challenging_conditions
+        description: Forecast challenging driving conditions (dark AND (rain OR snow))
+      - name: wind_speed_10m
+        description: Forecast wind speed at 10m (km/h)
+      - name: cloud_cover
+        description: Forecast total cloud cover (%)
+
+      # Holiday features
+      - name: is_holiday
+        description: Boolean flag indicating if forecast date is a Finnish public holiday
+      - name: days_to_holiday
+        description: Days from forecast date to next upcoming holiday
+      - name: days_from_holiday
+        description: Days from forecast date since most recent past holiday

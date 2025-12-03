@@ -149,3 +149,75 @@ models:
 
       - name: wind_category
         description: "Categorical wind strength (Calm/Light/Moderate/Strong/Storm)"
+
+  - name: weather_forecast_hourly
+    description: "Clean hourly weather forecasts (16-day ahead) from Open-Meteo Forecast API for traffic prediction"
+
+    # Grain: one row per station per forecast hour
+    tests:
+      - dbt_utils.unique_combination_of_columns:
+          combination_of_columns:
+            - tms_number
+            - ts_hour
+
+    columns:
+      - name: tms_number
+        description: "Associated TMS station number"
+        tests:
+          - not_null
+          - relationships:
+              to: ref('dim_station')
+              field: tms_number
+
+      - name: ts_hour
+        description: "Forecast timestamp (hourly, up to 16 days ahead)"
+        tests:
+          - not_null
+
+      - name: temperature_2m
+        description: "Forecast air temperature at 2m (°C)"
+
+      - name: relative_humidity_2m
+        description: "Forecast relative humidity at 2m (%)"
+
+      - name: precipitation
+        description: "Forecast total precipitation (mm)"
+
+      - name: rain
+        description: "Forecast rain amount (mm)"
+
+      - name: snowfall
+        description: "Forecast snowfall amount (cm)"
+
+      - name: snow_depth
+        description: "Forecast snow depth (cm)"
+
+      - name: wind_speed_10m
+        description: "Forecast wind speed at 10m (km/h)"
+
+      - name: wind_direction_10m
+        description: "Forecast wind direction at 10m (degrees)"
+
+      - name: cloud_cover
+        description: "Forecast total cloud cover (%)"
+
+      - name: is_precipitating
+        description: "Flag indicating forecast active precipitation"
+
+      - name: has_snow
+        description: "Flag indicating forecast snow presence"
+
+      - name: is_daylight
+        description: "Flag indicating forecast daylight hours (based on solar radiation)"
+
+      - name: wind_category
+        description: "Categorical forecast wind strength (Calm/Light/Moderate/Strong/Storm)"
+
+      - name: heat_index
+        description: "Forecast feels-like temperature combining temp & humidity"
+
+      - name: hour_of_day
+        description: "Hour of day (0-23, local time)"
+
+      - name: day_of_week
+        description: "Day of week (0-6, 0=Sunday, local time)"
