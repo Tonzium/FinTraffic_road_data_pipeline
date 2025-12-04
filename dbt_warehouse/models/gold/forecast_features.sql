@@ -14,9 +14,11 @@
 --
 -- KEY FEATURES INCLUDED:
 --   ✓ Cyclic time features (hour_sin/cos, weekday_sin/cos, month_sin/cos)
+--   ✓ Calendar flags (is_rush_hour, is_weekend)
 --   ✓ Holiday features (is_holiday, days_to_holiday, days_from_holiday)
 --   ✓ Weather features (temperature, precipitation, wind, cloud, radiation)
---   ✓ Derived weather flags (is_daylight, challenging_conditions)
+--   ✓ Derived weather flags (is_daylight, has_precipitation, is_freezing,
+--                            slippery_conditions, challenging_conditions)
 --
 -- FEATURES NOT INCLUDED (because they depend on past traffic):
 --   ✗ target_speed (this is what we're predicting!)
@@ -60,12 +62,39 @@ WITH forecast_with_time_features AS (
         sin(2 * pi() * EXTRACT(MONTH FROM w.ts_hour) / 12.0) AS month_sin,
         cos(2 * pi() * EXTRACT(MONTH FROM w.ts_hour) / 12.0) AS month_cos,
 
-        ---------------------------------------------------------------------
+        -- -------------------------------------------------------------------
+        -- RUUHKA-AIKA
+        --
+        -- is_rush_hour:
+        --   1, jos arkipäivä (ma–pe, DOW 1–5) ja tunti kuuluu ruuhka-aikaan
+        --      (7–9 tai 15–17), muuten 0.
+        -- -------------------------------------------------------------------
+        CASE
+            WHEN EXTRACT(DOW FROM w.ts_hour) BETWEEN 1 AND 5
+            AND EXTRACT(HOUR FROM w.ts_hour) IN (7, 8, 9, 15, 16, 17)
+            THEN 1
+            ELSE 0
+        END AS is_rush_hour,
+
+        -- -------------------------------------------------------------------
+        -- WEEKEND
+        --
+        -- is_weekend:
+        --   1 if the day of week is Saturday (DOW = 6) or Sunday (DOW = 0),
+        --   otherwise 0.
+        -- -------------------------------------------------------------------
+        CASE
+            WHEN EXTRACT(DOW FROM w.ts_hour) IN (0, 6)
+            THEN 1
+            ELSE 0
+        END AS is_weekend,
+
+        -- -------------------------------------------------------------------
         -- WEATHER FEATURES
         --
         -- Core weather conditions that affect traffic patterns.
         -- Temperature clamped to [-30, 30]°C to handle extremes.
-        ---------------------------------------------------------------------
+        -- -------------------------------------------------------------------
         GREATEST(LEAST(w.temperature_2m, 30), -30) AS temperature,
 
         w.dewpoint_2m,
@@ -92,11 +121,49 @@ WITH forecast_with_time_features AS (
         w.wind_direction_10m,
         w.wind_gusts_10m,
 
-        ---------------------------------------------------------------------
+        -- -------------------------------------------------------------------
+        -- DERIVED WEATHER FLAGS
+        --
+        -- has_precipitation:
+        --   1 if it is raining OR snowing (based on the numeric variables
+        --   precipitation and snowfall), otherwise 0.
+        --
+        -- is_freezing:
+        --   1 if the temperature is ≤ 0 °C (freezing point), otherwise 0.
+        --
+        -- slippery_conditions:
+        --   1 if the temperature is in the near-freezing range (-5 ... +2 °C)
+        --      AND it is raining OR snowing at the same time → typical
+        --      slipping risk in road conditions, otherwise 0.
+        --
+        -- These flags condense several weather variables into domain-specific
+        -- binary signals that are easy for the ML model to utilize.
+        -- -------------------------------------------------------------------
+        CASE
+            WHEN (w.precipitation > 0 OR w.snowfall > 0)
+            THEN 1
+            ELSE 0
+        END AS has_precipitation,
+
+        CASE
+            WHEN w.temperature_2m <= 0
+            THEN 1
+            ELSE 0
+        END AS is_freezing,
+
+        CASE
+            WHEN w.temperature_2m BETWEEN -5 AND 2
+            AND (w.precipitation > 0 OR w.snowfall > 0)
+            THEN 1
+            ELSE 0
+        END AS slippery_conditions,
+
+
+        -- -------------------------------------------------------------------
         -- INTERACTION FEATURES
         --
         -- Combined conditions that create challenging driving situations
-        ---------------------------------------------------------------------
+        -- -------------------------------------------------------------------
         -- Challenging conditions: dark AND (rainy OR snowy)
         CASE
             WHEN w.is_daylight = false
@@ -105,12 +172,12 @@ WITH forecast_with_time_features AS (
             ELSE 0
         END AS challenging_conditions,
 
-        ---------------------------------------------------------------------
+        -- -------------------------------------------------------------------
         -- HOLIDAY FEATURES
         --
         -- Finnish public holidays affect traffic patterns significantly.
         -- Calculate distance to nearest holidays (before and after).
-        ---------------------------------------------------------------------
+        -- -------------------------------------------------------------------
         CASE WHEN h.holiday_date IS NOT NULL THEN 1 ELSE 0 END AS is_holiday,
 
         (
@@ -132,12 +199,12 @@ WITH forecast_with_time_features AS (
       ON DATE(w.ts_hour) = h.holiday_date
 )
 
----------------------------------------------------------------------
+-- -------------------------------------------------------------------
 -- Final Selection
 --
 -- Select all features in the same order as training data
 -- for consistency with ML models
----------------------------------------------------------------------
+-- -------------------------------------------------------------------
 SELECT
     tms_number,
     ts_hour,
@@ -149,6 +216,10 @@ SELECT
     weekday_cos,
     month_sin,
     month_cos,
+
+    -- Calendar flags
+    is_rush_hour,
+    is_weekend,  
 
     -- Weather features
     temperature,
@@ -175,6 +246,11 @@ SELECT
     wind_speed_10m,
     wind_direction_10m,
     wind_gusts_10m,
+
+    -- Derived weather flags
+    has_precipitation,
+    is_freezing,
+    slippery_conditions,
 
     -- Interaction features
     challenging_conditions,
