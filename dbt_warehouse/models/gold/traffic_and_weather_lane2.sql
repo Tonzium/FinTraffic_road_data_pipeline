@@ -58,6 +58,35 @@ SELECT
     sin(2 * pi() * EXTRACT(MONTH FROM t.ts_hour) / 12.0)     AS month_sin,
     cos(2 * pi() * EXTRACT(MONTH FROM t.ts_hour) / 12.0)     AS month_cos,
 
+
+    ---------------------------------------------------------------------
+    -- RUUHKA-AIKA
+    --
+    -- is_rush_hour:
+    --   1, jos arkipäivä (ma–pe, DOW 1–5) ja tunti kuuluu ruuhka-aikaan
+    --      (7–9 tai 15–17), muuten 0.
+    ---------------------------------------------------------------------
+    CASE
+        WHEN EXTRACT(DOW FROM t.ts_hour) BETWEEN 1 AND 5
+         AND EXTRACT(HOUR FROM t.ts_hour) IN (7, 8, 9, 15, 16, 17)
+        THEN 1
+        ELSE 0
+    END AS is_rush_hour,
+
+    ---------------------------------------------------------------------
+    -- VIIKONLOPPU
+    --
+    -- is_weekend:
+    --   1, jos viikonpäivä on lauantai (DOW = 6) tai sunnuntai (DOW = 0),
+    --      muuten 0.
+
+    ---------------------------------------------------------------------
+    CASE
+        WHEN EXTRACT(DOW FROM t.ts_hour) IN (0, 6)
+        THEN 1
+        ELSE 0
+    END AS is_weekend,
+
     ---------------------------------------------------------------------
     -- LIIKENNEFEATURET (VALITTU KAISTA)
     --
@@ -270,6 +299,44 @@ SELECT
     -- w.open_meteo_longitude,        -- kommentoitu pois
     -- w.elevation,                  -- kommentoitu pois
     -- w.timezone,                   -- kommentoitu pois
+
+
+    ---------------------------------------------------------------------
+    -- JOHDETUT SÄÄFLAGIT
+    --
+    -- has_precipitation:
+    --   1, jos sataa vettä TAI lunta (perustuu numeerisiin muuttujin
+    --   precipitation ja snowfall), muuten 0.
+    --
+    -- is_freezing:
+    --   1, jos lämpötila on ≤ 0 °C (pakkasraja), muuten 0.
+    --
+    -- slippery_conditions:
+    --   1, jos lämpötila on nollakelialueella (-5 ... +2 °C) JA samaan
+    --      aikaan sataa vettä TAI lunta → tyypillinen liukkausriski
+    --      tieolosuhteissa, muuten 0.
+    --
+    -- Näillä tiivistetään useita säämuuttujia domain-logiikan mukaisiksi
+    -- binäärisignaaleiksi, joita ML-mallin on helppo hyödyntää.
+    ---------------------------------------------------------------------
+    CASE
+        WHEN (w.precipitation > 0 OR w.snowfall > 0)
+        THEN 1
+        ELSE 0
+    END AS has_precipitation,
+
+    CASE
+        WHEN w.temperature_2m <= 0
+        THEN 1
+        ELSE 0
+    END AS is_freezing,
+
+    CASE
+        WHEN w.temperature_2m BETWEEN -5 AND 2
+         AND (w.precipitation > 0 OR w.snowfall > 0)
+        THEN 1
+        ELSE 0
+    END AS slippery_conditions,
 
     ---------------------------------------------------------------------
     -- RISTIKKÄINEN MERKITYS
