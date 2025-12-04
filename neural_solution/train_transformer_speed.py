@@ -427,12 +427,24 @@ def train_lane(lane_num):
         'test_mse': float(test_mse),
         'test_mae': float(test_mae),
         'num_epochs': len(history.history['loss']),
+        'num_stations': num_stations,
+        'num_train_samples': len(X_seq_train),
+        'num_test_samples': len(X_seq_test),
         'config': {
             'seq_len': TRANSFORMER_SEQ_LEN,
             'pred_steps': PRED_STEPS,
             'batch_size': TRANSFORMER_BATCH_SIZE,
+            'learning_rate': LEARNING_RATE,
+            'l2_reg': L2_REG
+        },
+        'architecture_params': {
             'transformer_blocks': TRANSFORMER_BLOCKS,
-            'attention_heads': ATTENTION_HEADS
+            'attention_heads': ATTENTION_HEADS,
+            'attention_key_dim': ATTENTION_KEY_DIM,
+            'ffn_units': FFN_UNITS,
+            'transformer_dropout': TRANSFORMER_DROPOUT,
+            'embedding_dim': EMBEDDING_DIM,
+            'gradient_clip_norm': GRADIENT_CLIP_NORM
         }
     }
     save_model_metadata(lane_num, version, metadata, prefix=MODEL_PREFIX)
