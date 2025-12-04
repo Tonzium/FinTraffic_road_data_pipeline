@@ -1,0 +1,427 @@
+#!/usr/bin/env python3
+"""
+Traffic Volume Prediction Training Pipeline
+
+This script trains a model to predict vehicle counts (volume) based on:
+- Time features (Cyclic hour, day, month)
+- Weather forecast
+- Historical volume
+
+This model is the first step in the "Chained Prediction" architecture:
+1. Predict Volume -> 2. Predict Speed (using predicted volume)
+"""
+
+import os
+import warnings
+import duckdb
+import pandas as pd
+import numpy as np
+import pickle
+import tensorflow as tf
+import gc # Import garbage collector for explicit memory management
+from sklearn.preprocessing import MinMaxScaler
+
+# Suppress sklearn feature names warning
+warnings.filterwarnings('ignore', message='X does not have valid feature names')
+
+from tensorflow.keras.models import Model
+from tensorflow.keras.layers import Input, LSTM, Dense, Dropout, Embedding, Flatten, Concatenate, BatchNormalization
+from tensorflow.keras.callbacks import EarlyStopping, ReduceLROnPlateau, ModelCheckpoint
+from tensorflow.keras.regularizers import l2
+from tensorflow.keras.optimizers import Adam
+
+# Configure GPU memory growth to avoid pre-allocating all VRAM
+gpus = tf.config.list_physical_devices('GPU')
+if gpus:
+    try:
+        for gpu in gpus:
+            tf.config.experimental.set_memory_growth(gpu, True)
+        print(f"Enabled memory growth for {len(gpus)} GPUs")
+    except RuntimeError as e:
+        print(f"Memory growth error: {e}")
+
+# Import configuration and utilities
+from config.model_config import (
+    DB_PATH, SEQ_LEN, PRED_STEPS, TRAIN_RATIO,
+    EPOCHS, BATCH_SIZE, VALIDATION_SPLIT,
+    LSTM_UNITS_LAYER1, LSTM_UNITS_LAYER2, DENSE_UNITS, EMBEDDING_DIM,
+    DROPOUT_RATE, RECURRENT_DROPOUT, L2_REG,
+    LEARNING_RATE, GRADIENT_CLIP_NORM,
+    EARLY_STOP_PATIENCE, EARLY_STOP_MIN_DELTA,
+    REDUCE_LR_PATIENCE, REDUCE_LR_FACTOR, REDUCE_LR_MIN
+)
+from src.model_utils import get_next_model_version, get_model_filename, save_model_metadata
+from src.train_visualizer import plot_training_history, create_training_summary
+
+# Constants for this specific model type
+MODEL_PREFIX = "lstm_volume_model"
+SCALER_PREFIX = "lstm_volume_scaler"
+MAP_PREFIX = "lstm_volume_map"
+TARGET_COL = "vehicle_count"
+
+def load_data_all_stations(lane_num):
+    """
+    Load traffic and weather data for all Highway 4 stations.
+    """
+    print(f"Loading data for Lane {lane_num} (Highway 4 stations only)...")
+    
+    if not os.path.exists(DB_PATH) and not DB_PATH.startswith(".."):
+         print(f"WARNING: Database not found at {DB_PATH}")
+
+    con = duckdb.connect(DB_PATH)
+
+    # Get Highway 4 stations
+    stations_query = "SELECT tms_number FROM silver.dim_station WHERE station_name LIKE 'vt4_%'"
+    stations_df = con.execute(stations_query).fetchdf()
+    target_stations = tuple(stations_df['tms_number'].tolist())
+
+    if not target_stations:
+        print("No Highway 4 stations found.")
+        con.close()
+        return pd.DataFrame()
+
+    # Load Data
+    # NOTE: We exclude 'avg_speed' (target_speed) to ensure this model is independent of speed.
+    query = f"""
+        SELECT
+            tms_number,
+            ts_hour,
+            vehicle_count,
+            hour_sin, hour_cos,
+            weekday_sin, weekday_cos,
+            month_sin, month_cos,
+            temperature,
+            precipitation,
+            is_daylight,
+            challenging_conditions
+        FROM gold.traffic_and_weather_lane{lane_num}
+        WHERE tms_number IN {target_stations}
+        ORDER BY tms_number, ts_hour
+    """
+    df = con.execute(query).fetchdf()
+    con.close()
+    print(f"Loaded {len(df)} rows from {len(target_stations)} stations.")
+    return df
+
+
+def create_sequences(df, seq_len, pred_steps, feature_cols, target_col, station_to_idx):
+    """
+    Create sequences for LSTM training using a sliding window approach.
+    """
+    all_X_seq = []
+    all_X_stat = []
+    all_y = []
+
+    # Process each station separately
+    for tms, group in df.groupby('tms_number'):
+        group = group.sort_values('ts_hour')
+        
+        data = group[feature_cols].values
+        targets = group[target_col].values
+        stat_idx = station_to_idx[tms]
+
+        if len(data) < seq_len + pred_steps:
+            continue
+
+        num_seq = len(data) - seq_len - pred_steps + 1
+
+        for i in range(num_seq):
+            all_X_seq.append(data[i : i + seq_len])
+            all_y.append(targets[i + seq_len : i + seq_len + pred_steps])
+            all_X_stat.append(stat_idx)
+
+    return np.array(all_X_seq), np.array(all_X_stat), np.array(all_y)
+
+
+def build_multi_station_model(seq_input_shape, num_stations, output_steps):
+    """
+    Builds the LSTM model. Reusing the same architecture as speed prediction
+    is fine, as the complexity is similar.
+    """
+    # --- Input 1: Time Series Data ---
+    ts_input = Input(shape=seq_input_shape, name='ts_input')
+
+    # LSTM Layers
+    x1 = LSTM(
+        LSTM_UNITS_LAYER1,
+        return_sequences=True,
+        kernel_regularizer=l2(L2_REG),
+        recurrent_regularizer=l2(L2_REG),
+        recurrent_dropout=RECURRENT_DROPOUT,
+        unroll=True
+    )(ts_input)
+    x1 = BatchNormalization()(x1)
+    x1 = Dropout(DROPOUT_RATE)(x1)
+
+    x1 = LSTM(
+        LSTM_UNITS_LAYER2,
+        return_sequences=False,
+        kernel_regularizer=l2(L2_REG),
+        recurrent_regularizer=l2(L2_REG),
+        recurrent_dropout=RECURRENT_DROPOUT,
+        unroll=True
+    )(x1)
+    x1 = BatchNormalization()(x1)
+    x1 = Dropout(DROPOUT_RATE)(x1)
+
+    # --- Input 2: Station Identification ---
+    stat_input = Input(shape=(1,), name='stat_input')
+    x2 = Embedding(
+        input_dim=num_stations,
+        output_dim=EMBEDDING_DIM,
+        embeddings_regularizer=l2(L2_REG),
+        name='station_embedding'
+    )(stat_input)
+    x2 = Flatten()(x2)
+
+    # --- Merge Branches ---
+    merged = Concatenate()([x1, x2])
+
+    # Dense Layers
+    x = Dense(DENSE_UNITS, activation='relu', kernel_regularizer=l2(L2_REG))(merged)
+    x = Dropout(DROPOUT_RATE)(x)
+    
+    # Output Layer
+    # Note: For volume, ReLU is often good because volume can't be negative.
+    # But standard Dense (linear) is usually safer for regression, as long as we clip predictions later.
+    output = Dense(output_steps, name='output')(x)
+
+    model = Model(inputs=[ts_input, stat_input], outputs=output)
+
+    optimizer = Adam(
+        learning_rate=LEARNING_RATE,
+        clipnorm=GRADIENT_CLIP_NORM
+    )
+
+    model.compile(optimizer=optimizer, loss='mse', metrics=['mae'])
+    return model
+
+
+def train_lane(lane_num):
+    """
+    Main training workflow for a specific lane.
+    """
+    print(f"\n{'='*80}")
+    print(f"TRAINING VOLUME MODEL - LANE {lane_num}")
+    print(f"{ '='*80}\n")
+
+    # Clear TF session and collect garbage to free up memory before starting new training
+    tf.keras.backend.clear_session()
+    gc.collect()
+
+    # 1. Versioning
+    version = get_next_model_version(lane_num, prefix=MODEL_PREFIX)
+    print(f"Volume Model version: v{version:03d}")
+
+    # 2. Data Loading
+    df = load_data_all_stations(lane_num)
+    if df.empty:
+        return
+
+    # 3. Basic Preprocessing
+    df = df.ffill().bfill()
+
+    unique_stations = sorted(df['tms_number'].unique())
+    station_to_idx = {tms: i for i, tms in enumerate(unique_stations)}
+
+    os.makedirs(f"models/lane{lane_num}", exist_ok=True)
+
+    # Save station mapping
+    # NOTE: We might be able to reuse the speed model's station map if the stations are identical,
+    # but it's safer to save a specific one for the volume model to ensure exact index matching.
+    mapping_file = f"models/lane{lane_num}/{MAP_PREFIX}_v{version:03d}.pkl"
+    with open(mapping_file, 'wb') as f:
+        pickle.dump(station_to_idx, f)
+
+    # Define Feature Columns
+    # Features: vehicle_count (history) + time + weather
+    feature_cols = [c for c in df.columns if c not in ['tms_number', 'ts_hour']]
+    
+    # 4. Train/Test Split
+    dates = df['ts_hour'].sort_values().unique()
+    split_idx = int(len(dates) * TRAIN_RATIO)
+    split_date = dates[split_idx]
+    print(f"Splitting data at: {split_date}")
+
+    train_df = df[df['ts_hour'] < split_date].copy()
+    test_df = df[df['ts_hour'] >= split_date].copy()
+
+    # Delete original df to free memory once train/test dfs are created
+    del df
+    gc.collect()
+
+    # 5. Feature Scaling
+    cyclic_features = ['hour_sin', 'hour_cos', 'weekday_sin', 'weekday_cos', 'month_sin', 'month_cos']
+    non_cyclic_features = [c for c in feature_cols if c not in cyclic_features]
+
+    scaler = MinMaxScaler()
+    scaler.fit(train_df[non_cyclic_features])
+    
+    train_df[non_cyclic_features] = scaler.transform(train_df[non_cyclic_features])
+    test_df[non_cyclic_features] = scaler.transform(test_df[non_cyclic_features])
+
+    # Save scaler
+    scaler_file = f"models/lane{lane_num}/{SCALER_PREFIX}_v{version:03d}.pkl"
+    with open(scaler_file, 'wb') as f:
+        pickle.dump(scaler, f)
+
+    # 6. Sequence Creation
+    print("Creating training sequences...")
+    X_seq_train, X_stat_train, y_train = create_sequences(
+        train_df, SEQ_LEN, PRED_STEPS, feature_cols, TARGET_COL, station_to_idx
+    )
+
+    print("Creating testing sequences...")
+    X_seq_test, X_stat_test, y_test = create_sequences(
+        test_df, SEQ_LEN, PRED_STEPS, feature_cols, TARGET_COL, station_to_idx
+    )
+
+    # Delete train_df and test_df to free memory once sequences are created
+    del train_df, test_df
+    gc.collect()
+
+    print(f"Train samples: {len(X_seq_train)}")
+    print(f"Test samples:  {len(X_seq_test)}")
+
+    if len(X_seq_train) == 0:
+        print("No training data generated.")
+        # Ensure cleanup even if no data
+        del X_seq_train, X_stat_train, y_train, X_seq_test, X_stat_test, y_test
+        gc.collect()
+        return
+
+    # 7. Model Construction
+    model = build_multi_station_model(
+        seq_input_shape=(SEQ_LEN, len(feature_cols)),
+        num_stations=len(unique_stations),
+        output_steps=PRED_STEPS
+    )
+    model.summary()
+
+    # 8. Training
+    early_stop = EarlyStopping(
+        monitor='val_loss',
+        patience=EARLY_STOP_PATIENCE,
+        restore_best_weights=True,
+        verbose=1,
+        min_delta=EARLY_STOP_MIN_DELTA
+    )
+
+    # ReduceLROnPlateau: Reduce learning rate when stuck
+    reduce_lr = ReduceLROnPlateau(
+        monitor='val_loss',
+        factor=REDUCE_LR_FACTOR,
+        patience=REDUCE_LR_PATIENCE,
+        min_lr=REDUCE_LR_MIN,
+        verbose=1
+    )
+    
+    # Checkpoint
+    checkpoint_path = f"models/lane{lane_num}/temp_best_lstm_vol.keras"
+    checkpoint = ModelCheckpoint(checkpoint_path, monitor='val_loss', save_best_only=True, verbose=1)
+
+    history = model.fit(
+        [X_seq_train, X_stat_train], y_train,
+        validation_split=VALIDATION_SPLIT,
+        epochs=EPOCHS,
+        batch_size=BATCH_SIZE,
+        callbacks=[early_stop, reduce_lr, checkpoint],
+        verbose=1
+    )
+    
+    # SAFETY SAVE
+    safe_save_path = get_model_filename(lane_num, version, 999.99, prefix=MODEL_PREFIX)
+    model.save(safe_save_path)
+    print(f"Safety backup saved to: {safe_save_path}")
+
+    # 9. Evaluation
+    print(f"\n{'='*80}")
+    print("EVALUATION")
+    print(f"{ '='*80}\n")
+
+    y_pred_scaled = model.predict([X_seq_test, X_stat_test], verbose=0)
+
+    # Inverse transform
+    target_col_idx = non_cyclic_features.index(TARGET_COL)
+    num_non_cyclic = len(non_cyclic_features)
+
+    y_pred_real = np.zeros_like(y_pred_scaled)
+    y_test_real = np.zeros_like(y_test)
+
+    for i in range(PRED_STEPS):
+        # Predictions
+        dummy_pred = np.zeros((len(y_pred_scaled), num_non_cyclic))
+        dummy_pred[:, target_col_idx] = y_pred_scaled[:, i]
+        dummy_pred_inv = scaler.inverse_transform(dummy_pred)
+        y_pred_real[:, i] = dummy_pred_inv[:, target_col_idx]
+
+        # Ground Truth
+        dummy_true = np.zeros((len(y_test), num_non_cyclic))
+        dummy_true[:, target_col_idx] = y_test[:, i]
+        dummy_true_inv = scaler.inverse_transform(dummy_true)
+        y_test_real[:, i] = dummy_true_inv[:, target_col_idx]
+
+    # Metrics
+    test_mse = np.mean((y_test_real - y_pred_real) ** 2)
+    test_mae = np.mean(np.abs(y_test_real - y_pred_real))
+
+    print(f"Test MSE: {test_mse:.4f}")
+    print(f"Test MAE: {test_mae:.2f} vehicles")
+
+    # 10. Save Artifacts
+    final_model_path = get_model_filename(lane_num, version, test_mae, prefix=MODEL_PREFIX)
+    
+    if os.path.exists(safe_save_path):
+        os.rename(safe_save_path, final_model_path)
+        print(f"Renamed backup to: {final_model_path}")
+    else:
+        model.save(final_model_path)
+        print(f"\nModel saved: {final_model_path}")
+
+    # 11. Metadata
+    metadata = {
+        'model_type': 'volume',          # What the model predicts
+        'architecture': 'LSTM',          # Model architecture
+        'version': version,
+        'lane': lane_num,
+        'test_mse': float(test_mse),
+        'test_mae': float(test_mae),
+        'config': {
+            'seq_len': SEQ_LEN,
+            'pred_steps': PRED_STEPS
+        }
+    }
+    save_model_metadata(lane_num, version, metadata, prefix=MODEL_PREFIX)
+
+    # Note: We skip plot_training_history for now as it might need updates to handle custom filenames,
+    # or we can just let it run if it's generic enough. 
+    # Since we want to be safe, we'll skip it or we need to update the visualizer too.
+    # Let's skip visualization for this specific script to keep it simple for now.
+
+    # Explicitly delete large objects after use and clear session
+    del model, X_seq_train, X_stat_train, y_train, X_seq_test, X_stat_test, y_test
+    gc.collect()
+    tf.keras.backend.clear_session() # Clear TF session again
+
+    return history # Only history needed for summary
+
+def main():
+    gpus = tf.config.list_physical_devices('GPU')
+    if gpus:
+        print(f"\nGPU available: {gpus}\n")
+    else:
+        print("\nRunning on CPU\n")
+
+    for lane_num in [1, 2]:
+        try:
+            train_lane(lane_num)
+            # Clear session and collect garbage between lane trainings
+            tf.keras.backend.clear_session()
+            gc.collect()
+        except Exception as e:
+            print(f"Error training Lane {lane_num}: {e}")
+            import traceback
+            traceback.print_exc()
+
+if __name__ == "__main__":
+    main()
