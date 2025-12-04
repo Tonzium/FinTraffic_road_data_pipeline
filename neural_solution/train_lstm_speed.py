@@ -26,6 +26,7 @@ import pandas as pd
 import numpy as np
 import pickle
 import tensorflow as tf
+import gc # Import garbage collector for explicit memory management
 from sklearn.preprocessing import MinMaxScaler
 
 # Suppress sklearn feature names warning
@@ -33,9 +34,19 @@ warnings.filterwarnings('ignore', message='X does not have valid feature names')
 
 from tensorflow.keras.models import Model
 from tensorflow.keras.layers import Input, LSTM, Dense, Dropout, Embedding, Flatten, Concatenate, BatchNormalization
-from tensorflow.keras.callbacks import EarlyStopping, ReduceLROnPlateau
+from tensorflow.keras.callbacks import EarlyStopping, ReduceLROnPlateau, ModelCheckpoint
 from tensorflow.keras.regularizers import l2
 from tensorflow.keras.optimizers import Adam
+
+# Configure GPU memory growth to avoid pre-allocating all VRAM
+gpus = tf.config.list_physical_devices('GPU')
+if gpus:
+    try:
+        for gpu in gpus:
+            tf.config.experimental.set_memory_growth(gpu, True)
+        print(f"Enabled memory growth for {len(gpus)} GPUs")
+    except RuntimeError as e:
+        print(f"Memory growth error: {e}")
 
 # Import configuration and utilities
 from config.model_config import (
@@ -49,6 +60,11 @@ from config.model_config import (
 )
 from src.model_utils import get_next_model_version, get_model_filename, save_model_metadata
 from src.train_visualizer import plot_training_history, create_training_summary
+
+# Constants for this specific model type
+MODEL_PREFIX = "lstm_speed_model"
+SCALER_PREFIX = "lstm_speed_scaler"
+MAP_PREFIX = "lstm_speed_map"
 
 
 def load_data_all_stations(lane_num):
@@ -245,8 +261,12 @@ def train_lane(lane_num):
     print(f"TRAINING LANE {lane_num}")
     print(f"{'='*80}\n")
 
+    # Clear TF session and collect garbage to free up memory before starting new training
+    tf.keras.backend.clear_session()
+    gc.collect()
+
     # 1. Versioning
-    version = get_next_model_version(lane_num)
+    version = get_next_model_version(lane_num, prefix=MODEL_PREFIX)
     print(f"Model version: v{version:03d}")
 
     # 2. Data Loading
@@ -266,7 +286,7 @@ def train_lane(lane_num):
     os.makedirs(f"models/lane{lane_num}", exist_ok=True)
 
     # Save station mapping (Critical for inference!)
-    mapping_file = f"models/lane{lane_num}/station_map_v{version:03d}.pkl"
+    mapping_file = f"models/lane{lane_num}/{MAP_PREFIX}_v{version:03d}.pkl"
     with open(mapping_file, 'wb') as f:
         pickle.dump(station_to_idx, f)
 
@@ -285,6 +305,10 @@ def train_lane(lane_num):
     train_df = df[df['ts_hour'] < split_date].copy()
     test_df = df[df['ts_hour'] >= split_date].copy()
 
+    # Delete original df to free memory once train/test dfs are created
+    del df
+    gc.collect()
+
     # 5. Feature Scaling
     # IMPORTANT: We only scale continuous features. 
     # Cyclic features (sin/cos) are already normalized between -1 and 1.
@@ -298,8 +322,8 @@ def train_lane(lane_num):
     train_df[non_cyclic_features] = scaler.transform(train_df[non_cyclic_features])
     test_df[non_cyclic_features] = scaler.transform(test_df[non_cyclic_features])
 
-    # Save scaler (Critical for inference!)
-    scaler_file = f"models/lane{lane_num}/scaler_v{version:03d}.pkl"
+    # Save scaler
+    scaler_file = f"models/lane{lane_num}/{SCALER_PREFIX}_v{version:03d}.pkl"
     with open(scaler_file, 'wb') as f:
         pickle.dump(scaler, f)
 
@@ -314,11 +338,17 @@ def train_lane(lane_num):
         test_df, SEQ_LEN, PRED_STEPS, feature_cols, target_col, station_to_idx
     )
 
+    # Delete train_df and test_df to free memory once sequences are created
+    del train_df, test_df
+    gc.collect()
+
     print(f"Train samples: {len(X_seq_train)}")
     print(f"Test samples:  {len(X_seq_test)}")
 
     if len(X_seq_train) == 0:
         print("No training data generated. Check sequence length settings.")
+        del X_seq_train, X_stat_train, y_train, X_seq_test, X_stat_test, y_test
+        gc.collect()
         return
 
     # 7. Model Construction
@@ -350,6 +380,10 @@ def train_lane(lane_num):
         min_lr=REDUCE_LR_MIN,
         verbose=1
     )
+    
+    # Checkpoint
+    checkpoint_path = f"models/lane{lane_num}/temp_best_lstm_speed.keras"
+    checkpoint = ModelCheckpoint(checkpoint_path, monitor='val_loss', save_best_only=True, verbose=1)
 
     print(f"\n{'='*80}")
     print("STARTING TRAINING")
@@ -360,9 +394,14 @@ def train_lane(lane_num):
         validation_split=VALIDATION_SPLIT,
         epochs=EPOCHS,
         batch_size=BATCH_SIZE,
-        callbacks=[early_stop, reduce_lr],
+        callbacks=[early_stop, reduce_lr, checkpoint],
         verbose=1
     )
+    
+    # SAFETY SAVE
+    safe_save_path = get_model_filename(lane_num, version, 999.99, prefix=MODEL_PREFIX)
+    model.save(safe_save_path)
+    print(f"Safety backup saved to: {safe_save_path}")
 
     # 9. Evaluation (Unscaled)
     print("\n{'='*80}")
@@ -406,10 +445,15 @@ def train_lane(lane_num):
     print(f"Test MSE: {test_mse:.4f} (km/h)²")
     print(f"Test MAE: {test_mae:.2f} km/h")
 
-    # 10. Save Artifacts
-    model_file = get_model_filename(lane_num, version, test_mae)
-    model.save(model_file)
-    print(f"\nModel saved: {model_file}")
+    # 10. Save Artifacts (Rename)
+    final_model_path = get_model_filename(lane_num, version, test_mae, prefix=MODEL_PREFIX)
+    
+    if os.path.exists(safe_save_path):
+        os.rename(safe_save_path, final_model_path)
+        print(f"Renamed backup to: {final_model_path}")
+    else:
+        model.save(final_model_path)
+        print(f"\nModel saved: {final_model_path}")
 
     # 11. Visualization & Metadata
     print(f"\n{'='*80}")
@@ -419,6 +463,8 @@ def train_lane(lane_num):
     plot_training_history(history, lane_num, version, test_mae, test_mse, model_type="lstm")
 
     metadata = {
+        'model_type': 'speed',           # What the model predicts
+        'architecture': 'LSTM',          # Model architecture
         'version': version,
         'lane': lane_num,
         'test_mse': float(test_mse),
@@ -436,7 +482,7 @@ def train_lane(lane_num):
             'l2_reg': L2_REG
         }
     }
-    save_model_metadata(lane_num, version, metadata)
+    save_model_metadata(lane_num, version, metadata, prefix=MODEL_PREFIX)
 
     test_results = {'mse': test_mse, 'mae': test_mae}
     create_training_summary(lane_num, version, history, test_results)
@@ -446,7 +492,12 @@ def train_lane(lane_num):
     print(f"Test MAE: {test_mae:.2f} km/h")
     print(f"{'='*80}\n")
 
-    return model, history, test_mae
+    # Explicitly delete large objects after use and clear session
+    del model, X_seq_train, X_stat_train, y_train, X_seq_test, X_stat_test, y_test
+    gc.collect()
+    tf.keras.backend.clear_session() # Clear TF session again
+
+    return history # Only history needed for summary
 
 
 def main():
@@ -464,6 +515,9 @@ def main():
     for lane_num in [1, 2]:
         try:
             train_lane(lane_num)
+            # Clear session and collect garbage between lane trainings
+            tf.keras.backend.clear_session()
+            gc.collect()
         except Exception as e:
             print(f"\nError training Lane {lane_num}: {e}")
             import traceback
