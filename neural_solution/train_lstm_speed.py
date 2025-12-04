@@ -480,6 +480,14 @@ def train_lane(lane_num):
             'learning_rate': LEARNING_RATE,
             'dropout_rate': DROPOUT_RATE,
             'l2_reg': L2_REG
+        },
+        'architecture_params': {
+            'lstm_units_layer1': LSTM_UNITS_LAYER1,
+            'lstm_units_layer2': LSTM_UNITS_LAYER2,
+            'dense_units': DENSE_UNITS,
+            'embedding_dim': EMBEDDING_DIM,
+            'recurrent_dropout': RECURRENT_DROPOUT,
+            'gradient_clip_norm': GRADIENT_CLIP_NORM
         }
     }
     save_model_metadata(lane_num, version, metadata, prefix=MODEL_PREFIX)
