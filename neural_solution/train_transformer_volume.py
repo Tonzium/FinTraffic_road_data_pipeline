@@ -366,7 +366,7 @@ def train_lane(lane_num):
         'lane': lane_num,
         'test_mae': float(real_mae),
         'num_epochs': len(history.history['loss']),
-        'num_stations': num_stations,
+        'num_stations': len(unique_stations),
         'config': {
             'seq_len': TRANSFORMER_SEQ_LEN,
             'pred_steps': PRED_STEPS,
