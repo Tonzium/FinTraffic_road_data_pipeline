@@ -32,6 +32,10 @@ and table name: gold.traffic_and_weather_lane_{number}
 
 ## Running the docker environment
 
+First start running in the provided Dev Container and install environment and libraries manually
+
+OR build docker with the following instructions:
+
 First build docker
 ```bash
 docker build -t my-tf-duckdb:latest .

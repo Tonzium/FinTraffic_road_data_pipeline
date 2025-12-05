@@ -39,13 +39,13 @@ SELECT
     -- w.day_of_week, -- Day of week kommentoitu pois. Sin cos-malli korvaa tämän. Voi ottaa käyttöön jos tarvitsee johonkin malliin. 
     -- w.hour_of_day, -- Hour of day kommentoitu pois. Sin cos-malli korvaa tämän. Voi ottaa käyttöön jos tarvitsee johonkin malliin. 
 
-    ---------------------------------------------------------------------
+    -- -------------------------------------------------------------------
     -- SYKLISET AIKA-FEATURET
     -- 
     -- Muodostetaan vuorokauden tunti, viikonpäivä ja kuukausi jatkuvana
     -- syklinä (sin/cos). Tämä auttaa ML-mallia ymmärtämään toistuvaa
     -- rytmiä: esim. klo 23 ja klo 0 ovat lähellä toisiaan.
-    ---------------------------------------------------------------------
+    -- -------------------------------------------------------------------
     -- Tunti (0–23)
     sin(2 * pi() * EXTRACT(HOUR FROM t.ts_hour) / 24.0)      AS hour_sin,
     cos(2 * pi() * EXTRACT(HOUR FROM t.ts_hour) / 24.0)      AS hour_cos,
@@ -58,7 +58,36 @@ SELECT
     sin(2 * pi() * EXTRACT(MONTH FROM t.ts_hour) / 12.0)     AS month_sin,
     cos(2 * pi() * EXTRACT(MONTH FROM t.ts_hour) / 12.0)     AS month_cos,
 
-    ---------------------------------------------------------------------
+    -- -------------------------------------------------------------------
+    -- RUUHKA-AIKA
+    --
+    -- is_rush_hour:
+    --   1, jos arkipäivä (ma–pe, DOW 1–5) ja tunti kuuluu ruuhka-aikaan
+    --      (7–9 tai 15–17), muuten 0.
+    -- -------------------------------------------------------------------
+    CASE
+        WHEN EXTRACT(DOW FROM t.ts_hour) BETWEEN 1 AND 5
+         AND EXTRACT(HOUR FROM t.ts_hour) IN (7, 8, 9, 15, 16, 17)
+        THEN 1
+        ELSE 0
+    END AS is_rush_hour,
+
+    -- -------------------------------------------------------------------
+    -- VIIKONLOPPU
+    --
+    -- is_weekend:
+    --   1, jos viikonpäivä on lauantai (DOW = 6) tai sunnuntai (DOW = 0),
+    --      muuten 0.
+
+    -- -------------------------------------------------------------------
+    CASE
+        WHEN EXTRACT(DOW FROM t.ts_hour) IN (0, 6)
+        THEN 1
+        ELSE 0
+    END AS is_weekend,
+
+
+    -- -------------------------------------------------------------------
     -- LIIKENNEFEATURET (VALITTU KAISTA)
     --
     -- Nopeus- ja määräfeaturet valitulta kaistalta (lane 1).
@@ -71,13 +100,13 @@ SELECT
     t.p20_speed_lane_1,
     t.p85_speed_lane_1,
 
-    ---------------------------------------------------------------------
+    -- -------------------------------------------------------------------
     -- LAG-FEATURET VALITULLE KAISTALLE (1h, 2h, 3h)
     --
     -- Viivelagit antavat mallille tietoa siitä, miten nopeus on kehittynyt
     -- edellisinä tunteina samalla asemalla. Tämä parantaa aikasarjan
     -- dynamiikan oppimista (trendit, hidas reagointi, piikit).
-    ---------------------------------------------------------------------
+    -- -------------------------------------------------------------------
     LAG(t.avg_speed_lane_1, 1) OVER (
         PARTITION BY t.tms_number
         ORDER BY t.ts_hour
@@ -93,7 +122,7 @@ SELECT
         ORDER BY t.ts_hour
     ) AS lag_3h_avg_speed_lane1,
 
-    ---------------------------------------------------------------------
+    -- -------------------------------------------------------------------
     -- LIUKUVAT KESKIARVOT (1h, 3h, 5h, 10h)
     --
     -- Liukuvat keskiarvot eri aikaikkunoille. Tasoittavat lyhytaikaista
@@ -101,7 +130,7 @@ SELECT
     --
     -- ROWS BETWEEN N PRECEDING AND CURRENT ROW tarkoittaa N+1 havaintoa
     -- (esim. 2 PRECEDING = 3 tuntia: t-2, t-1, t)
-    ---------------------------------------------------------------------
+    -- -------------------------------------------------------------------
 
     -- 1-hour MA (vain nykyhetki, sama kuin alkuperäinen arvo)
     AVG(t.avg_speed_lane_1) OVER (
@@ -155,13 +184,13 @@ SELECT
         ROWS BETWEEN 9 PRECEDING AND CURRENT ROW
     ) AS ma_10h_vehicle_count,
 
-    ---------------------------------------------------------------------
+    -- -------------------------------------------------------------------
     -- LIUKUVAT KESKIHAJONNAT (3h, 5h, 10h)
     --
     -- Mittaa vaihtelua liukuvissa ikkunoissa. Korkea keskihajonta
     -- kertoo epävakaasta liikenteestä (esim. ruuhkat, vaihteleva nopeus).
     -- HUOM: 1h std poistettu, koska yhdellä havainnolla ei voi laskea keskihajontaa
-    ---------------------------------------------------------------------
+    -- -------------------------------------------------------------------
 
     -- 3-hour rolling std
     STDDEV(t.avg_speed_lane_1) OVER (
@@ -202,7 +231,7 @@ SELECT
         ROWS BETWEEN 9 PRECEDING AND CURRENT ROW
     ) AS rolling_std_10h_vehicle_count,
 
-    ---------------------------------------------------------------------
+    -- -------------------------------------------------------------------
     -- JUHLAPÄIVÄFEATURET
     --
     -- is_holiday:
@@ -217,7 +246,7 @@ SELECT
     --
     -- Näiden avulla mallille välitetään tietoa poikkeusjaksoista, jolloin
     -- liikenne käyttäytyy eri tavalla kuin tavallisina arkipäivinä.
-    ---------------------------------------------------------------------
+    -- -------------------------------------------------------------------
     CASE WHEN h.holiday_date IS NOT NULL THEN 1 ELSE 0 END AS is_holiday,
 
     (
@@ -232,7 +261,7 @@ SELECT
         WHERE h3.holiday_date <= DATE(t.ts_hour)
     ) AS days_from_holiday,
 
-    ---------------------------------------------------------------------
+    -- -------------------------------------------------------------------
     -- SÄÄFEATURET
     --
     -- Liitetään säätiedot samaan tuntiin ja asemaan. Lämpötila rajataan
@@ -240,7 +269,7 @@ SELECT
     -- vaikutuksen rajoittamiseksi. Mukaan otetaan numeeriset ja binääriset
     -- säämuuttujat (sade, lumi, pilvisyys, tuuli jne.), mutta
     -- kategorinen wind_category jätetään pois, koska havaittiin ettei se vaikuta juurikaan.
-    ---------------------------------------------------------------------
+    -- -------------------------------------------------------------------
     GREATEST(LEAST(w.temperature_2m, 30), -30) AS temperature,
 
     w.dewpoint_2m,
@@ -271,12 +300,50 @@ SELECT
     -- w.elevation,                  -- kommentoitu pois
     -- w.timezone,                   -- kommentoitu pois
 
-    ---------------------------------------------------------------------
+    -- -------------------------------------------------------------------
+    -- JOHDETUT SÄÄFLAGIT
+    --
+    -- has_precipitation:
+    --   1, jos sataa vettä TAI lunta (perustuu numeerisiin muuttujin
+    --   precipitation ja snowfall), muuten 0.
+    --
+    -- is_freezing:
+    --   1, jos lämpötila on ≤ 0 °C (pakkasraja), muuten 0.
+    --
+    -- slippery_conditions:
+    --   1, jos lämpötila on nollakelialueella (-5 ... +2 °C) JA samaan
+    --      aikaan sataa vettä TAI lunta → tyypillinen liukkausriski
+    --      tieolosuhteissa, muuten 0.
+    --
+    -- Näillä tiivistetään useita säämuuttujia domain-logiikan mukaisiksi
+    -- binäärisignaaleiksi, joita ML-mallin on helppo hyödyntää.
+    -- -------------------------------------------------------------------
+    CASE
+        WHEN (w.precipitation > 0 OR w.snowfall > 0)
+        THEN 1
+        ELSE 0
+    END AS has_precipitation,
+
+    CASE
+        WHEN w.temperature_2m <= 0
+        THEN 1
+        ELSE 0
+    END AS is_freezing,
+
+    CASE
+        WHEN w.temperature_2m BETWEEN -5 AND 2
+         AND (w.precipitation > 0 OR w.snowfall > 0)
+        THEN 1
+        ELSE 0
+    END AS slippery_conditions,
+    
+
+    -- -------------------------------------------------------------------
     -- RISTIKKÄINEN MERKITYS
     --
     -- Yhdistetään useita muuttujia luomaan merkityksellisiä
     -- vuorovaikutusfeatureja, jotka kuvaavat haastavia ajo-olosuhteita
-    ---------------------------------------------------------------------
+    -- -------------------------------------------------------------------
 
     -- Haastavat ajo-olosuhteet: pimeä JA (sateinen TAI luminen)
     CASE
@@ -286,11 +353,11 @@ SELECT
         ELSE 0
     END AS challenging_conditions,
 
-    ---------------------------------------------------------------------
+    -- -------------------------------------------------------------------
     -- RIVINUMEROSUODATIN
     -- Käytetään suodattamaan pois ensimmäiset 10 havaintoa per asema,
     -- joissa liukuvat keskiarvot sisältävät NULL-arvoja
-    ---------------------------------------------------------------------
+    -- -------------------------------------------------------------------
     ROW_NUMBER() OVER (PARTITION BY t.tms_number ORDER BY t.ts_hour) AS rn
 
 FROM {{ ref('traffic_hourly') }} AS t
@@ -305,10 +372,10 @@ LEFT JOIN {{ ref('holidays_raw') }} AS h
   ON DATE(t.ts_hour) = h.holiday_date
 )
 
----------------------------------------------------------------------
+-- -------------------------------------------------------------------
 -- Lopuksi poistetaan ensimmäiset 10 havaintoa per asema
 -- Tämä varmistaa, että 10-tunnin liukuva keskiarvo on täysi kaikilla riveillä
----------------------------------------------------------------------
+-- -------------------------------------------------------------------
 SELECT * EXCLUDE (rn)
 FROM with_features
 WHERE rn > 10
