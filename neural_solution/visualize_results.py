@@ -58,7 +58,7 @@ def visualize_lane(lane_num, model_prefix):
 
     # 3. Load Artifacts
     try:
-        model = tf.keras.models.load_model(model_path)
+        model = tf.keras.models.load_model(model_path, safe_mode=False)
         
         # Parse version
         basename = os.path.basename(model_path)

@@ -3,7 +3,7 @@
 Visualize Volume Predictions (Actual vs Predicted) - Supports LSTM and Transformer
 
 Usage:
-    python visualize_volume.py --lane 1 --type volume_model              # Visualize standard LSTM Volume
+    python visualize_volume.py --lane 1 --type lstm_volume_model             # Visualize standard LSTM Volume
     python visualize_volume.py --lane 1 --type transformer_volume_model  # Visualize Transformer Volume
 """
 import os
@@ -54,7 +54,7 @@ def visualize_lane(lane_num, model_prefix):
         return
 
     print(f"Loading model: {os.path.basename(model_path)}")
-    model = tf.keras.models.load_model(model_path)
+    model = tf.keras.models.load_model(model_path, safe_mode=False)
     
     # Extract version to find matching scaler/map
     basename = os.path.basename(model_path)
@@ -72,9 +72,12 @@ def visualize_lane(lane_num, model_prefix):
     if model_prefix == "volume_model":
         scaler_name = f"volume_scaler_v{version:03d}.pkl"
         map_name = f"volume_model_map_v{version:03d}.pkl"
+    elif model_prefix == "lstm_volume_model":
+        scaler_name = f"lstm_volume_scaler_v{version:03d}.pkl"
+        map_name = f"lstm_volume_map_v{version:03d}.pkl"
     elif model_prefix == "transformer_volume_model":
         scaler_name = f"transformer_volume_scaler_v{version:03d}.pkl"
-        map_name = f"transformer_volume_model_map_v{version:03d}.pkl"
+        map_name = f"transformer_volume_map_v{version:03d}.pkl"
     else:
         # Fallback
         scaler_name = f"{model_prefix}_scaler_v{version:03d}.pkl"
