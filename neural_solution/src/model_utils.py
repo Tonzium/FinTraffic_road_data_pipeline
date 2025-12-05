@@ -7,12 +7,13 @@ import glob
 from datetime import datetime
 
 
-def get_next_model_version(lane_num):
+def get_next_model_version(lane_num, prefix="model"):
     """
     Get the next available model version number for a lane.
 
     Args:
         lane_num: Lane number (1 or 2)
+        prefix: Model filename prefix (default: "model")
 
     Returns:
         int: Next version number
@@ -20,7 +21,7 @@ def get_next_model_version(lane_num):
     model_dir = f"models/lane{lane_num}"
 
     # Find all existing model files
-    pattern = os.path.join(model_dir, "model_v*.keras")
+    pattern = os.path.join(model_dir, f"{prefix}_v*.keras")
     existing_models = glob.glob(pattern)
 
     if not existing_models:
@@ -32,7 +33,10 @@ def get_next_model_version(lane_num):
         basename = os.path.basename(model_path)
         # Extract version from filename like "model_v001_mae_2.34.keras"
         try:
-            version_str = basename.split('_v')[1].split('_')[0]
+            # Split by prefix to handle "volume_model_v..." vs "model_v..."
+            # basename looks like "{prefix}_v{version}_..."
+            version_part = basename.split(f"{prefix}_v")[1]
+            version_str = version_part.split('_')[0]
             versions.append(int(version_str))
         except:
             continue
@@ -43,7 +47,7 @@ def get_next_model_version(lane_num):
     return max(versions) + 1
 
 
-def get_model_filename(lane_num, version, test_mae):
+def get_model_filename(lane_num, version, test_mae, prefix="model"):
     """
     Generate model filename with version and performance metrics.
 
@@ -51,16 +55,17 @@ def get_model_filename(lane_num, version, test_mae):
         lane_num: Lane number (1 or 2)
         version: Model version number
         test_mae: Test MAE score
+        prefix: Model filename prefix (default: "model")
 
     Returns:
         str: Full path to model file
     """
     model_dir = f"models/lane{lane_num}"
-    filename = f"model_v{version:03d}_mae_{test_mae:.2f}.keras"
+    filename = f"{prefix}_v{version:03d}_mae_{test_mae:.2f}.keras"
     return os.path.join(model_dir, filename)
 
 
-def save_model_metadata(lane_num, version, metadata):
+def save_model_metadata(lane_num, version, metadata, prefix="model"):
     """
     Save model training metadata to JSON file.
 
@@ -68,16 +73,18 @@ def save_model_metadata(lane_num, version, metadata):
         lane_num: Lane number
         version: Model version
         metadata: Dictionary with training info
+        prefix: Model filename prefix (default: "model")
     """
     metadata_dir = f"models/lane{lane_num}/metadata"
     os.makedirs(metadata_dir, exist_ok=True)
 
-    metadata_file = os.path.join(metadata_dir, f"model_v{version:03d}_metadata.json")
+    metadata_file = os.path.join(metadata_dir, f"{prefix}_v{version:03d}_metadata.json")
 
     # Add timestamp
     metadata['timestamp'] = datetime.now().isoformat()
     metadata['version'] = version
     metadata['lane'] = lane_num
+    metadata['type'] = prefix
 
     with open(metadata_file, 'w') as f:
         json.dump(metadata, f, indent=2)
@@ -85,9 +92,9 @@ def save_model_metadata(lane_num, version, metadata):
     print(f"Metadata saved: {metadata_file}")
 
 
-def load_model_metadata(lane_num, version):
+def load_model_metadata(lane_num, version, prefix="model"):
     """Load model metadata from JSON file."""
-    metadata_file = f"models/lane{lane_num}/metadata/model_v{version:03d}_metadata.json"
+    metadata_file = f"models/lane{lane_num}/metadata/{prefix}_v{version:03d}_metadata.json"
 
     if not os.path.exists(metadata_file):
         return None
@@ -96,18 +103,19 @@ def load_model_metadata(lane_num, version):
         return json.load(f)
 
 
-def get_latest_model(lane_num):
+def get_latest_model(lane_num, prefix="model"):
     """
     Get the path to the latest model for a lane.
 
     Args:
         lane_num: Lane number
+        prefix: Model filename prefix (default: "model")
 
     Returns:
         str: Path to latest model or None
     """
     model_dir = f"models/lane{lane_num}"
-    pattern = os.path.join(model_dir, "model_v*.keras")
+    pattern = os.path.join(model_dir, f"{prefix}_v*.keras")
     existing_models = glob.glob(pattern)
 
     if not existing_models:
