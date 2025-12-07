@@ -8,7 +8,7 @@
 - Omat havainnot loppuraporttiin (**Kaikki**)
 - Loppuraportin kirjoitus ja esitysmateriaalit (**Kaikki**)  
 - Scrum Master organisoi demoharjoituksen ja lopputarkistuksen (**Toni**)
-- Kansiorakenteen puhdistus, turhat pois (**Joku**)  
+- Kansiorakenteen puhdistus, turhat pois (**Toni**)  
 - **DoD (S5)**: valmis demo, dokumentaatio valmiina, loppuraportti palautettu ja esitys harjoiteltu.
 
 ---
