@@ -366,6 +366,8 @@ def main() -> None:
 
     st.title("Traffic MVP – nykytila + ennuste")
 
+    st.info("💡 **Neural Predictions** -sivulta pidemmän aikavälin ennusteet")
+
     # --------------------------------------------------------
     # Segmenttien tarkastus
     # --------------------------------------------------------
