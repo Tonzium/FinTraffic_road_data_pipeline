@@ -13,34 +13,39 @@
 ---
 
 ### Valmiit ominaisuudet (Inkrementti)
-
+Kaikki tehtävät toteutuivat.
+- Streamlit MVP-valmis
+- Mallikokeiluja Ridge, KNN, XGboost ja Toni kokeili Neuroverkkoja(LSTM, Transformer)
+- Ingestion tool saatiin yhden python-skriptin alle
 --- 
 
-### Mitä suunniteltiin vs. mitä toteutui
-
----
-
 ### Tuotteen nykytila ja vaikutukset roadmapiin
-
+- Mallit saatiin toimimaan ihan ok-tasolla, mutta huomattiin että määrittävin feature on 1-h-lag, joten itse sääennusteen rooli jäi toivottua pienempään.
+- Pitäisi päättää millä mallilla/malleilla mennään eteenpäin ja tehdä toimiva pipeline datan noudosta mallin ennusteeseen, sekä viimeistellä UI
 ---
 
 ## Sprint Retrospective
 
 ### Mikä toimi hyvin?
+- Saatiin hommat maaliin
+- Kaikilla oli riittävästi tekemistä
 
 ---
 
 ### Mikä ei toiminut?
-
+- ML-mallien kanssa oli haasteita, niistäkin tosin selvittiin.
 ---
 
 ### Parannusehdotukset
-
+- Dokumentaatiota pitäisi kirjoittaa enemmän
 
 ---
 
 ### Tiimin fiilis sprintin jälkeen
-
+- Henki hyvä, kunto kova
 ---
 
 ### Yhteenveto
+- Pääsimme sprintin tavoitteeseen.
+- Dokumentaation kirjoitus jää isoksi työksi viimeiselle sprintille.
+- Lopputuote tuskin vastaa tavoitetta, mutta mallit kuitenkin toimivat.
