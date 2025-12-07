@@ -379,4 +379,5 @@ LEFT JOIN {{ ref('holidays_raw') }} AS h
 SELECT * EXCLUDE (rn)
 FROM with_features
 WHERE rn > 10
+    AND avg_speed_lane_1 IS NOT NULL
 ORDER BY tms_number, ts_hour

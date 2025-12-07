@@ -16,6 +16,7 @@ Tämä käynnistää konttipohjaisen ympäristön Jupyterilla ja CLI-työkaluill
 
 Jupyter Lab: ```http://localhost:8888```  
 dbt docs:    ```http://localhost:8080```  
+Streamlit:   ```http://localhost:8501```
 
 Voit ajaa komentoja kontin sisällä:  
 ```bash
@@ -35,27 +36,14 @@ Voit myös kokeilla interaktiivista bash-sessiota:
 
 ### Kaikki data
 ```bash
-docker compose exec app uv run src/ingestor/main.py --segment vt4 --start 2025-08-09 --end 2025-12-02 --types lam weather
-```
-#### Fintraffic data (asemat)
-```bash
-docker compose exec app uv run src/ingestor/fintraffic.py
-```
-
-#### Open-Meteo säähistoria (määritä aikaväli)
-```bash
-docker compose exec app uv run src/ingestor/weather_history1.py --start 2023-01-01 --end 2023-12-31
-```
-
-#### LAM data (määritä aikaväli)
-```bash
-docker compose exec app uv run src/ingestor/fintraffichistory.py --start 2023-01-01 --end 2023-01-03
-```
-
-#### Juhlapyhät
-Juhlapyhät haetaan vuosi kerrallaan seuraavalla komennolla.  
-```bash
-docker compose exec app uv run src/ingestor/holidays.py --start 2020 --end 2025
+docker compose exec app     uv run src/ingestor/main.py \
+        --segment vt4 \
+        --start 2023-01-01 \
+        --end 2023-12-31 \
+        --types lam weather forecast holidays \
+        --forecast-days 5 \
+        --holiday-start-year 2020 \
+        --holiday-end-year 2025
 ```
 
 ### 2.2 Tietokannan rakentaminen (dbt)

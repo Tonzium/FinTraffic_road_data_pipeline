@@ -9,17 +9,16 @@ services:
       - "8888:8888"                    # Jupyter Lab
       - "8080:8080"                    # dbt docs serve
     volumes:
-      - .:/app                         # Koko projekti (koodi, data, config)
-      - ./data:/app/data               # Data-kansio (sisältää bronze, staging, warehouse)
-      - /app/.venv                     # tämä syntyy kontissa, mutta EI bind-mounttaa hostiin
+      - .:/app
+      - ./data:/app/data
+      - /app/.venv
     working_dir: /app
     environment:
       - PYTHONUNBUFFERED=1
       - JUPYTER_ENABLE_LAB=yes
     restart: unless-stopped
-    stdin_open: true                   # Mahdollistaa interaktiivisen käytön
-    tty: true                          # Mahdollistaa interaktiivisen käytön
-    # Käynnistyskomento (sama kuin Dockerfile:ssa)
+    stdin_open: true
+    tty: true
     command: >
       uv run jupyter lab
       --ip=0.0.0.0
@@ -28,6 +27,26 @@ services:
       --no-browser
       --ServerApp.token=''
       --ServerApp.password=''
+
+  streamlit:
+    image: kone:latest            # käyttää samaa imagea
+    container_name: kone-streamlit
+    # vaihtoehtoisesti voit laittaa myös build-blokin kuten appissa,
+    # mutta image riittää jos se on jo rakennettu
+    working_dir: /app
+    ports:
+      - "8501:8501"               # Streamlit oletusportti
+    volumes:
+      - .:/app
+      - ./data:/app/data
+      - /app/.venv
+    environment:
+      - PYTHONUNBUFFERED=1
+    command: >
+      uv run streamlit run streamlit_app.py
+      --server.port 8501
+      --server.address 0.0.0.0
+    restart: unless-stopped
 
 
 # ============================================================================
@@ -39,15 +58,17 @@ services:
 # Ensimmäisellä kerralla (buildaa imagen):
 #   docker compose up --build
 #
-# Seuraavilla kerroilla (nopeampi):
+# Seuraavilla kerroilla (nopeampi, taustalle):
 #   docker compose up -d
 #
-# Jupyter Lab: http://localhost:8888
-# dbt docs:    http://localhost:8080
+# Palvelut:
+#   Jupyter Lab (app):   http://localhost:8888
+#   dbt docs (app):      http://localhost:8080
+#   Streamlit UI:        http://localhost:8501
 
 # 2. KOMENTO-RIVI KÄYTTÖ (CLI)
 # -----------------------------
-# Aja komentoja kontin sisällä:
+# Aja komentoja "app"-kontin sisällä:
 #   docker compose exec app <komento>
 #
 # Esimerkkejä:
@@ -57,9 +78,13 @@ services:
 #   docker compose exec app uv run dbt docs serve --project-dir dbt_warehouse --profiles-dir dbt_warehouse --host 0.0.0.0 --port 8080
 #   docker compose exec app uv run python dbt_warehouse/tests/test_queries.py
 #   docker compose exec app uv run src/ingestor/fintraffic.py
+#   docker compose exec app uv run src/ingestion/main.py --help
 #
 # Avaa interaktiivinen bash-sessio:
 #   docker compose exec app bash
+#
+# (Streamlitiin ei yleensä tarvitse execata – se käynnistyy automaattisesti
+#  ja on käytettävissä selaimella portissa 8501.)
 
 # 3. KERTALUONTOISET KOMENNOT (ilman käynnissä olevaa konttia)
 # -------------------------------------------------------------
@@ -67,11 +92,11 @@ services:
 
 # 4. PYSÄYTYS JA SIIVOUS
 # ----------------------
-# Pysäytä:
+# Pysäytä kaikki palvelut (app + streamlit):
 #   docker compose down
 #
-# Poista kontti + image:
+# Poista kontit + imaget:
 #   docker compose down --rmi all
 #
-# Poista myös volume (.venv):
+# Poista myös volumet (.venv jne.):
 #   docker compose down -v
