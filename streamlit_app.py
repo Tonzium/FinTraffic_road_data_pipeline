@@ -31,16 +31,16 @@ Ennusteen latauslogiikka:
 
 Sarakenimien normalisointi:
 - Jos ennusteessa ei ole `speed_pred` / `volume_pred`, mutta on
-  `speed` / `volume`, sarakkeet nimetään automaattisesti uusiksi:
-    * `speed`  → `speed_pred`
-    * `volume` → `volume_pred`
+  `speed` / `volume`, sarakkeet nimetään uudelleen.
 """
 
 from pathlib import Path
 
 import duckdb
 import pandas as pd
+import numpy as np
 import streamlit as st
+import math
 
 
 # ------------------------------------------------------------
@@ -53,58 +53,7 @@ DB_PATH = PROJECT_DIR / "data" / "warehouse" / "warehouse.duckdb"
 
 
 # ------------------------------------------------------------
-# DuckDB: asema-metadata (lat/lon)
-# ------------------------------------------------------------
-@st.cache_data
-def load_station_meta(segment: str) -> pd.DataFrame:
-    """
-    Lataa asema-metadata DuckDB:stä valitulle segmentille.
-
-    Hakee `silver.dim_station` -taulusta asemat, joiden `station_name`-sarake
-    alkaa annetulla segmenttiprefiksillä (esim. 'vt4_...') ja palauttaa:
-        - tmsNumber
-        - station_name
-        - lat
-        - lon
-
-    Jos DuckDB-tiedosto tai taulu puuttuu, palauttaa tyhjän DataFramen.
-    Tulos cachetaan Streamlitin `@st.cache_data` -mekanismilla.
-
-    Args:
-        segment:
-            Segmentin nimi, esim. 'vt4'. Käytetään station_namen prefiksin
-            filtteröintiin (lowercase).
-
-    Returns:
-        pd.DataFrame:
-            DataFrame, jossa sarakkeet:
-            ['tmsNumber', 'station_name', 'lat', 'lon'] tai tyhjä DataFrame,
-            jos metadataa ei löydy.
-    """
-    if not DB_PATH.exists():
-        return pd.DataFrame()
-
-    con = duckdb.connect(str(DB_PATH), read_only=True)
-    sql = """
-        SELECT
-            tms_number AS tmsNumber,
-            station_name,
-            latitude  AS lat,
-            longitude AS lon
-        FROM silver.dim_station
-        WHERE LOWER(split_part(station_name, '_', 1)) = ?
-    """
-    try:
-        df = con.execute(sql, [segment.lower()]).df()
-    except duckdb.CatalogException:
-        df = pd.DataFrame()
-    finally:
-        con.close()
-    return df
-
-
-# ------------------------------------------------------------
-# Apufunktiot Parquet-polkujen selvittämiseen
+# Apu: Parquet-polkuihin liittyvät funktiot
 # ------------------------------------------------------------
 def get_available_segments() -> list[str]:
     """
@@ -129,56 +78,85 @@ def get_parquet_paths_for_segment(segment: str) -> tuple[Path, Path]:
     """
     Palauttaa nykytilan ja ennusteen Parquet-polut valitulle segmentille.
 
-    Olettaa, että segmentille on hakemisto:
-        dbt_warehouse/analyses/<segment>/
-
-    Odotetut tiedostonimet:
-        - current_state.parquet
-        - forecast_6h.parquet      (ensisijainen ennuste)
-        - forecast_60min.parquet   (fallback, jos 6h-versiota ei ole)
-
-    Ennuste:
-        - jos `forecast_6h.parquet` on olemassa → käytetään sitä
-        - muuten `forecast_60min.parquet`
+    Olettaa hakemistorakenteen:
+        dbt_warehouse/analyses/<segment>/current_state.parquet
+        dbt_warehouse/analyses/<segment>/forecast_6h.parquet
+        tai fallback:
+        dbt_warehouse/analyses/<segment>/forecast_60min.parquet
 
     Args:
         segment:
-            Segmentin nimi, esim. 'vt4'. Käytetään hakemistopolun
-            muodostamiseen (lowercase).
+            Segmentin nimi, esim. 'vt4'.
 
     Returns:
         tuple[Path, Path]:
-            (polku current_state.parquet -tiedostoon,
-             polku valittuun forecast_*.parquet -tiedostoon).
-            Polkujen olemassaoloa ei tarkisteta tässä funktiossa.
+            (current_state_path, forecast_path)
     """
-    seg = segment.lower()
-    base = ANALYSIS_DIR / seg
-
+    base = ANALYSIS_DIR / segment.lower()
     current_path = base / "current_state.parquet"
-    forecast_6h_path = base / "forecast_6h.parquet"
-    forecast_60_path = base / "forecast_60min.parquet"
 
-    if forecast_6h_path.exists():
-        forecast_path = forecast_6h_path
+    # Ennusteen polku valitaan niin, että 6h-versio on ensisijainen
+    forecast_6h = base / "forecast_6h.parquet"
+    forecast_60min = base / "forecast_60min.parquet"
+    if forecast_6h.exists():
+        forecast_path = forecast_6h
     else:
-        forecast_path = forecast_60_path
+        forecast_path = forecast_60min
 
     return current_path, forecast_path
 
 
 # ------------------------------------------------------------
-# Datan lataus (cachet Streamlitin kautta)
+# Station metadata DuckDB:stä
 # ------------------------------------------------------------
-@st.cache_data
+@st.cache_data(ttl=3600)
+def load_station_meta(segment: str) -> pd.DataFrame:
+    """
+    Lataa asemien metatiedot DuckDB:stä.
+
+    Olettaa, että silver.dim_station sisältää vähintään:
+        - tms_number
+        - station_name
+        - latitude
+        - longitude
+
+    Palauttaa:
+        DataFrame, jossa sarakkeet:
+        - tmsNumber
+        - station_name
+        - lat
+        - lon
+    """
+    if not DB_PATH.exists():
+        return pd.DataFrame(columns=["tmsNumber", "station_name", "lat", "lon"])
+
+    con = duckdb.connect(str(DB_PATH), read_only=True)
+    try:
+        df = con.execute(
+            """
+            SELECT
+                CAST(tms_number AS INTEGER) AS tmsNumber,
+                station_name,
+                latitude AS lat,
+                longitude AS lon
+            FROM silver.dim_station
+            """
+        ).df()
+    finally:
+        con.close()
+
+    return df
+
+
+
+
+# ------------------------------------------------------------
+# Nykytilan ja ennusteen lataus
+# ------------------------------------------------------------
+@st.cache_data(ttl=3600)
 def load_current_state(segment: str) -> pd.DataFrame:
     """
     Lataa nykytilan Parquet-datan valitulle segmentille.
-
-    Tiedosto luetaan polusta, jonka `get_parquet_paths_for_segment()`
-    palauttaa. Jos tiedostoa ei löydy, nostetaan FileNotFoundError.
-
-    Jos sarake 'timestamp' löytyy, se muunnetaan pandas-datetimeksi.
 
     Args:
         segment:
@@ -271,7 +249,47 @@ def load_forecast(segment: str) -> pd.DataFrame:
     return df
 
 
-@st.cache_data
+@st.cache_data(ttl=3600)
+def load_knn_forecast(segment: str, horizon: str) -> pd.DataFrame:
+    """
+    Lataa KNN-ennusteen valitulle segmentille ja horisontille.
+
+    Oletettu tiedostorakenne:
+
+        dbt_warehouse/analyses/<segment>/knn_forecast_1h.parquet
+        dbt_warehouse/analyses/<segment>/knn_forecast_6h.parquet
+        dbt_warehouse/analyses/<segment>/knn_forecast_48h.parquet
+    """
+    seg = segment.lower()
+
+    # HUOM: EI ENÄÄ "knn"-alikansiota tässä
+    # ANALYSIS_DIR = <projekti>/dbt_warehouse/analyses
+    base = ANALYSIS_DIR / seg
+
+    file_map = {
+        "1h": "knn_forecast_1h.parquet",
+        "6h": "knn_forecast_6h.parquet",
+        "48h": "knn_forecast_48h.parquet",
+    }
+    if horizon not in file_map:
+        raise ValueError(f"Tuntematon horisontti: {horizon}")
+
+    path = base / file_map[horizon]
+    if not path.exists():
+        raise FileNotFoundError(f"KNN-ennusteen Parquet puuttuu: {path}")
+
+    df = pd.read_parquet(path)
+    if "timestamp" in df.columns:
+        df["timestamp"] = pd.to_datetime(df["timestamp"])
+
+    return df
+
+
+
+# ------------------------------------------------------------
+# Asemaindeksin rakentaminen (UI-valintoja varten)
+# ------------------------------------------------------------
+@st.cache_data(ttl=3600)
 def build_station_index(
     current_df: pd.DataFrame, forecast_df: pd.DataFrame, segment: str
 ) -> pd.DataFrame:
@@ -279,138 +297,534 @@ def build_station_index(
     Rakentaa asemaindeksin UI:n valikoita varten.
 
     Toiminnot:
-        1. Yhdistää current_state- ja forecast-datan TMS-tunnisteet
-           (tmsNumber, station_name) ja deduplikoi.
-        2. Liittää mukaan aseman koordinaatit (lat/lon) kutsumalla
-           `load_station_meta(segment)`.
-        3. Järjestää asemat:
-            - ensisijaisesti etelä → pohjoinen (lat nouseva)
-            - toissijaisesti lon ja tmsNumber
-          Jos koordinaatteja ei ole, järjestetään tmsNumber / station_name
-          perusteella.
+        1. Yhdistää current_state- ja forecast_*-datan asema-/segmenttitasolla.
+        2. Liittää mukaan asemametadatan (nimi, lat, lon) DuckDB:stä.
+        3. Järjestää asemat sijainnin mukaan (lat) tai fallbackina nimen/tmsNumberin mukaan.
 
     Args:
         current_df:
-            Nykytilan DataFrame (current_state.parquet).
+            Nykytilan data.
         forecast_df:
-            Ennusteen DataFrame (forecast_*.parquet).
+            Ennustedata.
         segment:
-            Segmentin nimi, jota käytetään asema-metadatahaussa.
+            Segmentin nimi, esim. 'vt4'.
 
     Returns:
         pd.DataFrame:
-            Asemaindeksi, jossa vähintään sarakkeet:
-            ['tmsNumber', 'station_name'] ja mahdollisesti
-            ['lat', 'lon'], jos metadata löytyi.
-            Palauttaa tyhjän DataFramen, jos tarvittavia sarakkeita
-            ei löydy kummastakaan datasetistä.
+            Asemaindeksi, jossa sarakkeita mm.:
+            ['tmsNumber', 'station_name', 'lat', 'lon'].
     """
-    cols: list[str] = []
-    if "tmsNumber" in current_df.columns and "station_name" in current_df.columns:
-        cols = ["tmsNumber", "station_name"]
-    elif "tmsNumber" in forecast_df.columns and "station_name" in forecast_df.columns:
-        cols = ["tmsNumber", "station_name"]
-    else:
-        return pd.DataFrame()
+    # Otetaan asema- ja asemannimet current_state / forecast-datasta
+    base_cols = ["tmsNumber", "station_name"]
+    cur_stations = (
+        current_df[base_cols].drop_duplicates()
+        if set(base_cols).issubset(current_df.columns)
+        else pd.DataFrame(columns=base_cols)
+    )
+    fut_stations = (
+        forecast_df[base_cols].drop_duplicates()
+        if set(base_cols).issubset(forecast_df.columns)
+        else pd.DataFrame(columns=base_cols)
+    )
 
-    cur = current_df[cols].dropna().drop_duplicates()
-    fut = forecast_df[cols].dropna().drop_duplicates()
-    stations = pd.concat([cur, fut], ignore_index=True).drop_duplicates()
+    stations = pd.concat([cur_stations, fut_stations], ignore_index=True).drop_duplicates()
 
+    # Ladataan mahdolliset metatiedot DuckDB:stä
     meta = load_station_meta(segment)
-    if not meta.empty and {"lat", "lon"}.issubset(meta.columns):
+    if not meta.empty:
         stations = stations.merge(
-            meta[["tmsNumber", "lat", "lon"]],
-            on="tmsNumber",
-            how="left",
+            meta[["tmsNumber", "lat", "lon"]], on="tmsNumber", how="left"
         )
-        stations = stations.sort_values(
-            ["lat", "lon", "tmsNumber"], ascending=[True, True, True]
-        ).reset_index(drop=True)
     else:
-        stations = stations.sort_values(["tmsNumber", "station_name"]).reset_index(
-            drop=True
-        )
+        stations["lat"] = pd.NA
+        stations["lon"] = pd.NA
+
+    # Järjestys: ensisijaisesti lat (pienimmästä suurimpaan = etelä -> pohjoinen).
+    # Jos lat puuttuu, fallback tmsNumber / station_name -järjestykseen.
+    def sort_key(row):
+        lat = row.get("lat")
+        if pd.notna(lat):
+            return (0, float(lat))
+        # fallback: ei koordinaattia
+        return (1, str(row.get("station_name", "")), int(row.get("tmsNumber", 0)))
+
+    stations = stations.sort_values(
+        by=list(stations.columns),  # väliaikainen sort, jotta apply on deterministinen
+        ignore_index=True,
+    )
+    stations = stations.assign(_sort_key=stations.apply(sort_key, axis=1)).sort_values(
+        "_sort_key"
+    )
+    stations = stations.drop(columns=["_sort_key"]).reset_index(drop=True)
 
     return stations
 
 
-# ------------------------------------------------------------
-# UI
-# ------------------------------------------------------------
-def main() -> None:
+# ============================================================
+# Mallikohtaiset UI-funktiot
+# ============================================================
+def show_linear_regression_ui(
+    selected_segment: str,
+    view_mode: str,
+    selected_tms: int | None,
+    corridor_tms: list[int] | None,
+    lane_mode: str,
+    start_label: str | None,
+    end_label: str | None,
+    current_df: pd.DataFrame,
+    forecast_df: pd.DataFrame,
+) -> None:
     """
-    Käynnistää Streamlit-sovelluksen ja rakentaa koko käyttöliittymän.
+    Christerin lineaariregressiomallin UI.
 
-    Päälogiikka:
-        1. Lukee käytettävissä olevat segmentit `ANALYSIS_DIR`-hakemistosta.
-        2. Antaa käyttäjän valita sivupalkissa:
-            - segmentin
-            - näkymän: yksittäinen asema tai tieosuus (alku–loppu).
-        3. Lataa nykytilan ja ennusteen valitulle segmentille.
-        4. Rakentaa asemaindeksin (tmsNumber + station_name + lat/lon).
-        5. Näyttää:
-            - historiatilan (viimeisin mittaustunti)
-            - ennusteen (1–6h) sekä
-              * asemakohtaisesti
-              * tai tieosuustasolla (aggregoituna useilta asemilta)
-        6. Tarjoaa debug-paneelin raakadatasta ja sarakkeista, jotta
-           Parquet-rakenteen ongelmat on helppo havaita.
-
-    Funktio ei palauta mitään; Streamlit hoitaa renderöinnin selaimessa.
+    Käyttää current_state- ja forecast_*.parquet -tiedostoja.
     """
-    st.set_page_config(
-        page_title="Traffic MVP – nykytila + ennuste",
-        layout="wide",
+    # ---------------- Asema ----------------
+    if view_mode == "Asema":
+        if selected_tms is None:
+            st.info("Valitse asema sivupalkista.")
+            return
+
+        cur_station = current_df[current_df.get("tmsNumber") == selected_tms].copy()
+        fut_station = forecast_df[forecast_df.get("tmsNumber") == selected_tms].copy()
+
+        if cur_station.empty:
+            st.info("Historiadataa ei löytynyt tälle asemalle.")
+        else:
+            cur_station = cur_station.sort_values("timestamp")
+            latest_row = cur_station.iloc[-1]
+
+            col_current, col_chart = st.columns([1, 2])
+
+            with col_current:
+                st.subheader("Viimeisin mittaustunti – asema (historia)")
+                st.write(
+                    f"**Asema:** {latest_row.get('station_name', selected_tms)}  \n"
+                    f"**TMS:** {latest_row.get('tmsNumber', selected_tms)}"
+                )
+                if "timestamp" in latest_row:
+                    st.write(f"**Aikaleima:** {latest_row['timestamp']}")
+
+                # Valitaan sarakkeet kaistavalinnan mukaan
+                if lane_mode == "Kaista 1":
+                    speed_col = "speed_lane1"
+                    vol_col = "volume_lane1"
+                elif lane_mode == "Kaista 2":
+                    speed_col = "speed_lane2"
+                    vol_col = "volume_lane2"
+                else:
+                    speed_col = "speed"
+                    vol_col = "volume"
+
+                m1, m2 = st.columns(2)
+                if speed_col in latest_row:
+                    try:
+                        m1.metric("Nopeus", f"{latest_row[speed_col]:.1f} km/h")
+                    except Exception:
+                        m1.metric("Nopeus", str(latest_row.get(speed_col)))
+                else:
+                    m1.metric("Nopeus", "ei dataa")
+
+                if vol_col in latest_row:
+                    try:
+                        m2.metric("Määrä", f"{latest_row[vol_col]:.0f} ajon./h")
+                    except Exception:
+                        m2.metric("Määrä", str(latest_row.get(vol_col)))
+                else:
+                    m2.metric("Määrä", "ei dataa")
+
+            with col_chart:
+                st.subheader("Ennuste – asema")
+
+                if fut_station.empty:
+                    st.info("Ennustedataa ei löytynyt tälle asemalle.")
+                else:
+                    fut_station = fut_station.sort_values("timestamp")
+
+                    if lane_mode == "Kaista 1":
+                        speed_p = "speed_pred_lane1"
+                        vol_p = "volume_pred_lane1"
+                    elif lane_mode == "Kaista 2":
+                        speed_p = "speed_pred_lane2"
+                        vol_p = "volume_pred_lane2"
+                    else:
+                        speed_p = "speed_pred_mean"
+                        vol_p = "volume_pred_total"
+
+                    plot_cols = []
+                    if speed_p in fut_station.columns:
+                        plot_cols.append(speed_p)
+                    if vol_p in fut_station.columns and vol_p != speed_p:
+                        plot_cols.append(vol_p)
+
+                    if not plot_cols:
+                        st.info(
+                            "Ennustedatassa ei löytynyt sarakkeita "
+                            f"{speed_p!r} tai {vol_p!r}."
+                        )
+                    else:
+                        st.line_chart(
+                            fut_station[["timestamp"] + plot_cols].set_index("timestamp")
+                        )
+
+        with st.expander("Debug / raakadata – asema"):
+            st.write("Segmentti:", selected_segment)
+            st.write("TMS:", selected_tms)
+            st.write("lane_mode:", lane_mode)
+            st.write("current_df.shape:", current_df.shape)
+            st.write("forecast_df.shape:", forecast_df.shape)
+            st.dataframe(
+                cur_station.tail(20),
+                use_container_width=True,
+            )
+
+    # ---------------- Tieosuus ----------------
+    else:
+        if not corridor_tms:
+            st.info("Valitse tieosuus sivupalkista.")
+            return
+
+        cur_corr = current_df[current_df["tmsNumber"].isin(corridor_tms)].copy()
+        fut_corr = forecast_df[forecast_df["tmsNumber"].isin(corridor_tms)].copy()
+
+        col_current, col_chart = st.columns([1, 2])
+
+        with col_current:
+            st.subheader("Viimeisin mittaustunti – tieosuus (historia)")
+            st.write(
+                f"**Tieosuus:** {start_label} → {end_label}  \n"
+                f"**Asemia:** {len(corridor_tms)} kpl"
+            )
+
+            if cur_corr.empty:
+                st.info("Historiadataa ei löytynyt tälle tieosuukselle.")
+            else:
+                # Viimeisin tunti per asema
+                latest_per_station = (
+                    cur_corr.sort_values("timestamp")
+                    .groupby("tmsNumber")
+                    .tail(1)
+                )
+
+                # Kaistavalinnan mukaiset sarakkeet
+                if lane_mode == "Kaista 1":
+                    speed_col = "speed_lane1"
+                    vol_col = "volume_lane1"
+                elif lane_mode == "Kaista 2":
+                    speed_col = "speed_lane2"
+                    vol_col = "volume_lane2"
+                else:
+                    speed_col = "speed"
+                    vol_col = "volume"
+
+                avg_speed = latest_per_station.get(
+                    speed_col, pd.Series(dtype=float)
+                ).mean()
+                total_vol = latest_per_station.get(
+                    vol_col, pd.Series(dtype=float)
+                ).sum()
+
+                m1, m2 = st.columns(2)
+                if not pd.isna(avg_speed):
+                    m1.metric("Keskinopeus", f"{avg_speed:.1f} km/h")
+                else:
+                    m1.metric("Keskinopeus", "ei dataa")
+
+                m2.metric("Määrä (yht.)", f"{total_vol:.0f} ajon./h")
+
+        with col_chart:
+            st.subheader("Ennuste – tieosuus (aggregoitu)")
+
+            if fut_corr.empty:
+                st.info("Ennustedataa ei löytynyt tälle tieosuudelle.")
+            else:
+                if lane_mode == "Kaista 1":
+                    speed_p = "speed_pred_lane1"
+                    vol_p = "volume_pred_lane1"
+                elif lane_mode == "Kaista 2":
+                    speed_p = "speed_pred_lane2"
+                    vol_p = "volume_pred_lane2"
+                else:
+                    speed_p = "speed_pred_mean"
+                    vol_p = "volume_pred_total"
+
+                agg_dict: dict[str, str] = {}
+                if speed_p in fut_corr.columns:
+                    agg_dict[speed_p] = "mean"
+                if vol_p in fut_corr.columns:
+                    agg_dict[vol_p] = "sum"
+
+                if not agg_dict:
+                    st.info(
+                        "Ennustedatassa ei löytynyt sarakkeita 'speed_pred*' tai 'volume_pred*'."
+                    )
+                else:
+                    agg = (
+                        fut_corr.sort_values("timestamp")
+                        .groupby("timestamp")
+                        .agg(agg_dict)
+                        .reset_index()
+                    )
+                    chart_cols = [c for c in agg.columns if c != "timestamp"]
+                    if chart_cols:
+                        st.line_chart(
+                            agg.set_index("timestamp")[chart_cols]
+                        )
+                    else:
+                        st.info("Aggregoidussa datassa ei ole piirrettäviä sarakkeita.")
+
+        with st.expander("Debug / raakadata – tieosuus"):
+            st.write("Segmentti:", selected_segment)
+            st.write("start_label:", start_label)
+            st.write("end_label:", end_label)
+            st.write("corridor_tms:", corridor_tms)
+            st.write("forecast_df.shape:", forecast_df.shape)
+            st.write("forecast_df.columns:", list(forecast_df.columns))
+            st.dataframe(
+                fut_corr.sort_values(["timestamp", "tmsNumber"]).head(30),
+                use_container_width=True,
+            )
+
+
+def show_knn_ui(
+    selected_segment: str,
+    view_mode: str,
+    selected_tms: int | None,
+    corridor_tms: list[int] | None,
+    lane_mode: str,
+) -> None:
+    """
+    Jaakon KNN-mallin UI.
+
+    Käyttää analyses/<segment>/knn_forecast_*.parquet -tiedostoja.
+    """
+    st.header("KNN-ennusteet")
+
+    knn_horizon = st.radio(
+        "KNN-ennustehorisontti",
+        ["1h", "6h", "48h"],
+        index=0,
+        horizontal=True,
     )
 
-    st.title("Traffic MVP – nykytila + ennuste")
+    try:
+        knn_df = load_knn_forecast(selected_segment, knn_horizon)
+    except FileNotFoundError as e:
+        st.warning(str(e))
+        return
 
+    # Kaistavalinnan mukaiset sarakkeet (UUSI FORMAATTI)
+    # Parquetissa on nyt: speed_lane1, speed_lane2, speed, volume_lane1, volume_lane2, volume
+    if lane_mode == "Kaista 1":
+        speed_col = "speed_lane1"
+        vol_col = "volume_lane1"
+    elif lane_mode == "Kaista 2":
+        speed_col = "speed_lane2"
+        vol_col = "volume_lane2"
+    else:  # "Yhteensä" / oletus
+        speed_col = "speed"    # painotettu keskinopeus (lane1+lane2)
+        vol_col = "volume"     # kokonaisvolyymi
+
+    # ---------------- Asema ----------------
+    if view_mode == "Asema":
+        if selected_tms is None:
+            st.info("Valitse asema sivupalkista.")
+            return
+
+        df_station = knn_df[knn_df["tmsNumber"] == selected_tms].copy()
+        if df_station.empty:
+            st.info("Tälle asemalle ei ole KNN-ennustetta.")
+            return
+
+        row = df_station.iloc[0]
+
+        col1, col2, col3 = st.columns(3)
+        with col1:
+            st.write(
+                f"**Asema:** {row.get('station_name', selected_tms)}  \n"
+                f"**TMS:** {row.get('tmsNumber', selected_tms)}"
+            )
+            st.write(f"**Aikaleima:** {row.get('timestamp')}")
+
+        with col2:
+            if speed_col in row and not pd.isna(row[speed_col]):
+                st.metric("Nopeus", f"{row[speed_col]:.1f} km/h")
+            else:
+                st.metric("Nopeus", "ei dataa")
+
+        with col3:
+            if vol_col in row and not pd.isna(row[vol_col]):
+                st.metric("Määrä", f"{row[vol_col]:.0f} ajon./h")
+            else:
+                st.metric("Määrä", "ei dataa")
+
+        with st.expander("KNN-raakadata (asema)"):
+            st.dataframe(df_station, use_container_width=True)
+
+        # ---------------- Tieosuus ----------------
+    else:
+        if not corridor_tms:
+            st.info("Valitse tieosuus sivupalkista.")
+            return
+
+        # Haetaan tälle tieosuudelle kuuluvat asemat KNN-parquetista
+        df_corr = knn_df[knn_df["tmsNumber"].isin(corridor_tms)].copy()
+        df_corr = df_corr.dropna(subset=[speed_col, vol_col])
+
+        if df_corr.empty:
+            st.info("Tälle tieosuudelle ei ole KNN-ennustetta.")
+            return
+
+        # Lasketaan aggregoitu nopeus ja määrä
+        total_vol = df_corr[vol_col].sum()
+        if total_vol > 0:
+            weighted_speed = (df_corr[vol_col] * df_corr[speed_col]).sum() / total_vol
+        else:
+            weighted_speed = df_corr[speed_col].mean()
+
+        # -------- Tieosuuden pituus km (valitun alku–loppuaseman mukaan) --------
+        # Ladataan asemien koordinaatit DuckDB:stä
+        meta = load_station_meta(selected_segment)
+        distance_km = None
+
+        if not meta.empty:
+            meta_corr = meta[meta["tmsNumber"].isin(corridor_tms)].copy()
+            if not meta_corr.empty:
+                # Järjestetään samaan järjestykseen kuin corridor_tms-lista
+                order_map = {t: i for i, t in enumerate(corridor_tms)}
+                meta_corr["order"] = meta_corr["tmsNumber"].map(order_map)
+                meta_corr = meta_corr.sort_values("order").dropna(subset=["lat", "lon"])
+
+                if len(meta_corr) >= 2:
+                    def _haversine_km(lat1, lon1, lat2, lon2) -> float:
+                        R = 6371.0  # Maan säde km
+                        phi1, phi2 = math.radians(lat1), math.radians(lat2)
+                        dphi = math.radians(lat2 - lat1)
+                        dlambda = math.radians(lon2 - lon1)
+                        a = (
+                            math.sin(dphi / 2) ** 2
+                            + math.cos(phi1) * math.cos(phi2) * math.sin(dlambda / 2) ** 2
+                        )
+                        c = 2 * math.atan2(math.sqrt(a), math.sqrt(1 - a))
+                        return R * c
+
+                    distance_km = 0.0
+                    lats = meta_corr["lat"].to_list()
+                    lons = meta_corr["lon"].to_list()
+                    for i in range(len(meta_corr) - 1):
+                        distance_km += _haversine_km(
+                            lats[i], lons[i], lats[i + 1], lons[i + 1]
+                        )
+
+        # Matka-aika ennustetulla keskinopeudella
+        if (
+            weighted_speed
+            and weighted_speed > 0
+            and distance_km is not None
+        ):
+            travel_time_min = distance_km / weighted_speed * 60.0
+        else:
+            travel_time_min = float("nan")
+
+        # Näytetään metriikat
+        col1, col2, col3 = st.columns(3)
+        with col1:
+            st.metric("Keskinopeus (KNN)", f"{weighted_speed:.1f} km/h")
+        with col2:
+            if distance_km is not None:
+                st.metric("Tieosuuden pituus", f"{distance_km:.1f} km")
+            else:
+                st.metric("Tieosuuden pituus", "ei saatavilla")
+        with col3:
+            if isinstance(travel_time_min, (int, float)) and not pd.isna(travel_time_min):
+                st.metric("Matka-aika", f"{travel_time_min:.1f} min")
+            else:
+                st.metric("Matka-aika", "ei laskettavissa")
+
+        with st.expander("Asemakohtaiset KNN-ennusteet (tieosuus)"):
+            st.dataframe(
+                df_corr.sort_values(["timestamp", "tmsNumber"]),
+                use_container_width=True,
+            )
+
+
+
+
+# ============================================================
+# Pääfunktio
+# ============================================================
+def main() -> None:
+    """
+    Streamlit-sovelluksen pääfunktio.
+
+    Sivupalkissa:
+      - Valitaan ensin malli: lineaariregressio (Christer) tai KNN (Jaakko)
+      - Sitten segmentti, näkymä (asema / tieosuus), asemat ja kaista.
+
+    Keskialueella:
+      - Näytetään valitun mallin näkymä.
+    """
+    st.set_page_config(page_title="Projekti 2 – liikenne-ennusteet", layout="wide")
+    st.title("Projekti 2 – liikenne-ennusteet")
     st.info("💡 **Neural Predictions** -sivulta pidemmän aikavälin ennusteet")
 
+
     # --------------------------------------------------------
-    # Segmenttien tarkastus
+    # Segmentit
     # --------------------------------------------------------
     segments = get_available_segments()
     if not segments:
         st.error(
-            f"Yhtään segmenttikansiota ei löytynyt polusta: {ANALYSIS_DIR}\n\n"
-            "Odotettu rakenne esimerkiksi:\n"
-            "  dbt_warehouse/analyses/vt4/current_state.parquet\n"
-            "  dbt_warehouse/analyses/vt4/forecast_*.parquet"
+            "Yhtään segmenttiä ei löytynyt hakemistosta "
+            f"{ANALYSIS_DIR}. Tarkista Parquet-tiedostot."
         )
-        st.stop()
+        return
 
-    # Sivupalkki: segmentin ja näkymän valinta
+    # --------------------------------------------------------
+    # Sivupalkki – malli ja perusvalinnat
+    # --------------------------------------------------------
     with st.sidebar:
+        st.header("Malli")
+        model_choice = st.radio(
+            "Valitse malli:",
+            ["Lineaariregressio", "KNN"],
+            index=0,
+        )
+
         st.header("Valinnat")
         selected_segment = st.selectbox("Segmentti", segments)
         view_mode = st.radio("Näkymä", ["Asema", "Tieosuus"], index=0)
 
     # --------------------------------------------------------
-    # Ladataan valitun segmentin data
+    # Ladataan nykytila ja ennuste valitulle segmentille
+    # (lineaariregressiota varten)
     # --------------------------------------------------------
     try:
         current_df = load_current_state(selected_segment)
     except FileNotFoundError as e:
         st.error(str(e))
-        st.stop()
+        return
 
     try:
         forecast_df = load_forecast(selected_segment)
     except FileNotFoundError as e:
-        st.error(str(e))
-        st.stop()
+        # KNN ei tarvitse tätä, mutta LR tarvitsee
+        forecast_df = pd.DataFrame()
+        if model_choice == "Lineaariregressio":
+            st.error(str(e))
+            return
 
+    # --------------------------------------------------------
+    # Rakennetaan asemaindeksi UI-valintoja varten
+    # --------------------------------------------------------
     stations = build_station_index(current_df, forecast_df, selected_segment)
-
     if stations.empty:
         st.warning(
             "Asemaindeksi on tyhjä – tarkista, että current_state/forecast_*.parquet "
             "sisältävät sarakkeet 'tmsNumber' ja 'station_name', "
             "ja että silver.dim_station on rakennettu data/warehouse/warehouse.duckdb -tietokantaan."
         )
-        st.stop()
+        return
 
     station_labels = [
         f"{row.tmsNumber} – {row.station_name}"
@@ -422,10 +836,9 @@ def main() -> None:
     }
 
     # --------------------------------------------------------
-    # Asemamoodi vs tieosuusmoodi
+    # Sivupalkin jatko: asema / tieosuus + kaistavalinta
     # --------------------------------------------------------
     if view_mode == "Asema":
-        # Sivupalkki: aseman + kaistan valinta
         with st.sidebar:
             selected_label = st.selectbox("Asema (TMS)", station_labels)
             selected_tms = label_to_tms[selected_label]
@@ -435,277 +848,62 @@ def main() -> None:
                 ["Kaista 1", "Kaista 2", "Yhteensä"],
                 index=2,
             )
-
-        # Filtteröity data valitulle asemalle
-        cur_station = current_df[current_df.get("tmsNumber") == selected_tms].copy()
-        fut_station = forecast_df[forecast_df.get("tmsNumber") == selected_tms].copy()
-
-        # Nykytila = uusin rivi timestampin mukaan
-        latest_row = None
-        if not cur_station.empty and "timestamp" in cur_station.columns:
-            latest_row = cur_station.sort_values("timestamp").iloc[-1]
-
-        col_current, col_chart = st.columns([1, 2])
-
-        # NYKYTILA
-        with col_current:
-            st.subheader("Viimeisin mittaustunti – asema (historia)")
-
-            if latest_row is None:
-                st.info("Historiadataa ei löytynyt tälle asemalle.")
-            else:
-                st.write(
-                    f"**Asema:** {latest_row.get('station_name', selected_label)}  \n"
-                    f"**TMS:** {latest_row.get('tmsNumber', selected_tms)}"
-                )
-                if "timestamp" in latest_row:
-                    st.write(f"**Aikaleima:** {latest_row['timestamp']}")
-
-                # aggregoidut metrikit (keskinopeus / kokonaismäärä)
-                m1, m2 = st.columns(2)
-                if "speed" in cur_station.columns:
-                    try:
-                        m1.metric("Keskinopeus (kaistat)", f"{latest_row['speed']:.1f} km/h")
-                    except Exception:
-                        m1.metric("Keskinopeus (kaistat)", str(latest_row.get("speed")))
-                if "volume" in cur_station.columns:
-                    try:
-                        m2.metric("Määrä (kaistat yhteensä)", f"{latest_row['volume']:.0f}")
-                    except Exception:
-                        m2.metric("Määrä (kaistat yhteensä)", str(latest_row.get("volume")))
-
-                # kaistakohtaiset arvot debug-mielessä
-                with st.expander("Kaistakohtaiset arvot (historia)"):
-                    st.write(latest_row.to_dict())
-
-        # ENNUSTE – asema
-        with col_chart:
-            st.subheader("Ennuste 1–6 h – asema")
-
-            if fut_station.empty:
-                st.info("Ennustedataa ei löytynyt tälle asemalle.")
-            else:
-                fut_sorted = fut_station.sort_values("timestamp").reset_index(drop=True)
-
-                # Valitaan sarakkeet kaistavalinnan mukaan
-                if lane_mode == "Kaista 1":
-                    speed_col = "speed_pred_lane1"
-                    vol_col = "volume_pred_lane1"
-                elif lane_mode == "Kaista 2":
-                    speed_col = "speed_pred_lane2"
-                    vol_col = "volume_pred_lane2"
-                else:  # Yhteensä / aggregoitu
-                    speed_col = (
-                        "speed_pred_mean"
-                        if "speed_pred_mean" in fut_sorted.columns
-                        else "speed_pred"
-                    )
-                    vol_col = (
-                        "volume_pred_total"
-                        if "volume_pred_total" in fut_sorted.columns
-                        else "volume_pred"
-                    )
-
-                # 1h / 3h / 6h mittarit
-                ts_unique = sorted(fut_sorted["timestamp"].unique())
-                horizon_indices = {1: 0, 3: 2, 6: 5}
-                cols = st.columns(3)
-
-                for (h, idx), col in zip(horizon_indices.items(), cols):
-                    with col:
-                        st.markdown(f"**+{h} h ennuste**")
-                        if idx < len(ts_unique):
-                            ts_val = ts_unique[idx]
-                            row = (
-                                fut_sorted[fut_sorted["timestamp"] == ts_val]
-                                .iloc[0]
-                            )
-                            if speed_col in row:
-                                st.metric(
-                                    "Nopeus",
-                                    f"{row[speed_col]:.1f} km/h",
-                                )
-                            if vol_col in row:
-                                st.metric(
-                                    "Määrä",
-                                    f"{row[vol_col]:.0f}",
-                                )
-                        else:
-                            st.write("ei dataa")
-
-                # koko käyrä
-                plot_df = fut_sorted.copy()
-                chart_cols: list[str] = []
-                if speed_col in plot_df.columns:
-                    chart_cols.append(speed_col)
-                if vol_col in plot_df.columns and vol_col != speed_col:
-                    chart_cols.append(vol_col)
-
-                if not chart_cols:
-                    st.info(
-                        "Ennustedatassa ei löytynyt valitun kaistan sarakkeita. "
-                        "Tarkista forecast_*.parquet -sarakkeet."
-                    )
-                else:
-                    st.line_chart(
-                        plot_df[["timestamp"] + chart_cols].set_index("timestamp")
-                    )
-
-        # Debug
-        with st.expander("Debug / raakadata – asema"):
-            st.write("Valittu segmentti:", selected_segment)
-            st.write("Valittu TMS:", selected_tms)
-            st.write("Kaistavalinta:", lane_mode)
-
-            st.write("current_df.shape:", current_df.shape)
-            st.write("forecast_df.shape:", forecast_df.shape)
-            st.write("forecast_df.columns:", list(forecast_df.columns))
-
-            st.write("Viimeisin historiarivi:")
-            if latest_row is not None:
-                st.json(latest_row.to_dict())
-
-            st.write("Ensimmäiset ennusterivit (valittu asema):")
-            st.dataframe(
-                fut_station.sort_values("timestamp").head(20),
-                use_container_width=True,
-            )
-
+        corridor_tms = None
+        start_label = end_label = None
     else:
-        # ----------------------------------------------------
-        # TIEOSUUS-NÄKYMÄ
-        # ----------------------------------------------------
         with st.sidebar:
-            st.markdown("**Tieosuus (alku–loppu-asemat)**")
+            st.markdown("**Tieosuus (alku–loppu-asema):**")
             if len(station_labels) >= 2:
                 default_start = station_labels[0]
-                default_end = station_labels[min(4, len(station_labels) - 1)]
+                default_end = station_labels[-1]
             else:
                 default_start = station_labels[0]
                 default_end = station_labels[0]
 
             start_label, end_label = st.select_slider(
-                "Valitse tieosuuden alku- ja loppuasema:",
+                "Valitse tieosuuden alku ja loppu",
                 options=station_labels,
                 value=(default_start, default_end),
             )
 
-        # varmista oikea järjestys
+            lane_mode = st.radio(
+                "Kaista",
+                ["Kaista 1", "Kaista 2", "Yhteensä"],
+                index=2,
+            )
+
         idx_start = station_labels.index(start_label)
         idx_end = station_labels.index(end_label)
         if idx_start > idx_end:
             idx_start, idx_end = idx_end, idx_start
-            start_label, end_label = end_label, start_label
 
         corridor_labels = station_labels[idx_start : idx_end + 1]
         corridor_tms = [label_to_tms[lbl] for lbl in corridor_labels]
+        selected_tms = None  # ei käytetä tieosuusmoodissa
 
-        # Filtteröi data tieosuudelle
-        cur_corr = current_df[current_df["tmsNumber"].isin(corridor_tms)].copy()
-        fut_corr = forecast_df[forecast_df["tmsNumber"].isin(corridor_tms)].copy()
-
-        col_current, col_chart = st.columns([1, 2])
-
-        # NYKYTILA – tieosuus
-        with col_current:
-            st.subheader("Viimeisin mittaustunti – tieosuus (historia)")
-
-            st.write(
-                f"**Tieosuus:** {start_label} → {end_label}  \n"
-                f"**Asemia:** {len(corridor_tms)} kpl"
-            )
-
-            if cur_corr.empty:
-                st.info("Historiadataa ei löytynyt tälle tieosuudelle.")
-            else:
-                latest_per_station = (
-                    cur_corr.sort_values("timestamp")
-                    .groupby("tmsNumber")
-                    .tail(1)
-                    .copy()
-                )
-
-                m1, m2 = st.columns(2)
-                if "speed" in latest_per_station.columns:
-                    avg_speed = latest_per_station["speed"].mean()
-                    m1.metric("Keskinopeus (tieosuus)", f"{avg_speed:.1f} km/h")
-                if "volume" in latest_per_station.columns:
-                    total_vol = latest_per_station["volume"].sum()
-                    m2.metric("Kokonaismäärä (tieosuus)", f"{total_vol:.0f} ajon./h")
-
-                with st.expander("Asemakohtaiset nykytilat"):
-                    show_cols = [
-                        c
-                        for c in ["tmsNumber", "station_name", "timestamp", "speed", "volume"]
-                        if c in latest_per_station.columns
-                    ]
-                    st.dataframe(
-                        latest_per_station[show_cols].sort_values("tmsNumber"),
-                        use_container_width=True,
-                    )
-
-        # ENNUSTE – tieosuus (aggregoitu)
-        with col_chart:
-            st.subheader("Ennuste 1–6 h – tieosuus")
-
-            if fut_corr.empty:
-                st.info("Ennustedataa ei löytynyt tälle tieosuudelle.")
-            else:
-                agg_dict: dict = {}
-
-                # käytetään aggregoituja sarakkeita jos olemassa
-                speed_col = (
-                    "speed_pred_mean"
-                    if "speed_pred_mean" in fut_corr.columns
-                    else "speed_pred"
-                )
-                vol_col = (
-                    "volume_pred_total"
-                    if "volume_pred_total" in fut_corr.columns
-                    else "volume_pred"
-                )
-
-                if speed_col in fut_corr.columns:
-                    agg_dict[speed_col] = "mean"
-                if vol_col in fut_corr.columns:
-                    agg_dict[vol_col] = "sum"
-
-                if not agg_dict:
-                    st.info(
-                        "Ennustedatassa ei löytynyt sarakkeita 'speed_pred*' tai 'volume_pred*'. "
-                        "Tarkista forecast_*.parquet -sarakkeet."
-                    )
-                else:
-                    agg = (
-                        fut_corr.sort_values("timestamp")
-                        .groupby("timestamp")
-                        .agg(agg_dict)
-                        .reset_index()
-                    )
-
-                    chart_cols = [c for c in agg.columns if c != "timestamp"]
-
-                    if not chart_cols:
-                        st.info("Aggregoidussa datassa ei ole piirrettäviä sarakkeita.")
-                    else:
-                        plot_df = agg.set_index("timestamp")[chart_cols]
-                        st.line_chart(plot_df)
-
-        # Debug
-        with st.expander("Debug / raakadata – tieosuus"):
-            st.write("Valittu segmentti:", selected_segment)
-            st.write("Tieosuuden alku:", start_label)
-            st.write("Tieosuuden loppu:", end_label)
-            st.write("TMS-lista:", corridor_tms)
-
-            st.write("forecast_df.shape:", forecast_df.shape)
-            st.write("forecast_df.columns:", list(forecast_df.columns))
-
-            st.write("Ensimmäiset ennusterivit (aggreoimaton):")
-            st.dataframe(
-                fut_corr.sort_values(["timestamp", "tmsNumber"]).head(30),
-                use_container_width=True,
-            )
+    # --------------------------------------------------------
+    # Mallikohtaiset näkymät
+    # --------------------------------------------------------
+    if model_choice == "Lineaariregressio":
+        show_linear_regression_ui(
+            selected_segment=selected_segment,
+            view_mode=view_mode,
+            selected_tms=selected_tms,
+            corridor_tms=corridor_tms,
+            lane_mode=lane_mode,
+            start_label=start_label,
+            end_label=end_label,
+            current_df=current_df,
+            forecast_df=forecast_df,
+        )
+    else:
+        show_knn_ui(
+            selected_segment=selected_segment,
+            view_mode=view_mode,
+            selected_tms=selected_tms,
+            corridor_tms=corridor_tms,
+            lane_mode=lane_mode,
+        )
 
 
 if __name__ == "__main__":
