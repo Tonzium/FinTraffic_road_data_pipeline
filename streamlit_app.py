@@ -231,7 +231,7 @@ def normalize_forecast_columns(df: pd.DataFrame) -> pd.DataFrame:
     return df
 
 
-@st.cache_data
+@st.cache_data(ttl=3600)
 def load_forecast(segment: str) -> pd.DataFrame:
     """
     Lataa ennusteen Parquet-datan valitulle segmentille.
@@ -365,6 +365,8 @@ def main() -> None:
     )
 
     st.title("Traffic MVP – nykytila + ennuste")
+
+    st.info("💡 **Neural Predictions** -sivulta pidemmän aikavälin ennusteet")
 
     # --------------------------------------------------------
     # Segmenttien tarkastus
