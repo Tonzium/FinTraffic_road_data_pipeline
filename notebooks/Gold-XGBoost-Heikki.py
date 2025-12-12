@@ -37,13 +37,6 @@ STRICT-SETUP (sama periaate kuin notebookeissa):
   eli ainoat menneisyystiedot targetista tulevat näistä lags-askeleista.
   Tämä on sama idea kuin notebookien strict-versioissa.
 
-Mallien myöhempi käyttö:
-
-- Malleja käytetään myöhemmin esim. Streamlitissä, jossa segmenttivalinta
-  (vt4, vt5, ...) valitsee oikean mallikansion.
-- Ennustevaiheessa exog-data tulee Gold-tason forecast_features-taulusta,
-  jonka sarakemääritys on pidetty linjassa tämän skriptin EXOG_COLS-listan
-  kanssa.
 
 Tallennuspolut:
 
@@ -58,7 +51,7 @@ Lisäys:
 
     dbt_warehouse/analyses/<segment>/xgboost_forecast_60min.parquet
     dbt_warehouse/analyses/<segment>/xgboost_forecast_6h.parquet
-    dbt_warehouse/analyses/<segment>/xgboost_forecast_24h.parquet
+    dbt_warehouse/analyses/<segment>/xgboost_forecast_48h.parquet
 """
 
 from pathlib import Path
@@ -228,7 +221,7 @@ def load_lane_data(
 
 
 # =============================================================================
-# 2B) FORECAST-FEATUREIDEN LUKU (24H ENNUSTEITA VARTEN)
+# 2B) FORECAST-FEATUREIDEN LUKU (48H ENNUSTEITA VARTEN)
 # =============================================================================
 
 def load_forecast_features(
@@ -236,7 +229,7 @@ def load_forecast_features(
     segment: str,
 ) -> pd.DataFrame:
     """
-    Lue forecast_features-data seuraaville 24 tunnille yhdelle segmentille.
+    Lue forecast_features-data seuraaville 48 tunnille yhdelle segmentille.
 
     Lähde:
         gold.forecast_features + silver.dim_station
@@ -244,7 +237,7 @@ def load_forecast_features(
     Palauttaa:
         DataFrame, jossa:
             - tms_number
-            - ts_hour (tulevat tunnit, > now() ja <= now() + 24h)
+            - ts_hour (tulevat tunnit, > now() ja <= now() + 48h)
             - station_name
             - kaikki EXOG_COLS (sama schema kuin koulutuksessa)
     """
@@ -257,7 +250,7 @@ def load_forecast_features(
           ON f.tms_number = s.tms_number
         WHERE LOWER(split_part(s.station_name, '_', 1)) = ?
           AND f.ts_hour > now()
-          AND f.ts_hour <= now() + INTERVAL '24 hours'
+          AND f.ts_hour <= now() + INTERVAL '48 hours'
         ORDER BY f.tms_number, f.ts_hour
     """
     df = con.execute(sql, [segment.lower()]).df()
@@ -431,10 +424,10 @@ def export_xgboost_forecasts(
     model_l2_volume: MLForecast,
 ) -> None:
     """
-    Luo XGBoost + MLForecast -ennusteet seuraaville 24 tunnille ja tallenna
+    Luo XGBoost + MLForecast -ennusteet seuraaville 48 tunnille ja tallenna
     ne Parquet-tiedostoihin:
 
-        dbt_warehouse/analyses/<segment>/xgboost_forecast_24h.parquet
+        dbt_warehouse/analyses/<segment>/xgboost_forecast_48h.parquet
         dbt_warehouse/analyses/<segment>/xgboost_forecast_6h.parquet
         dbt_warehouse/analyses/<segment>/xgboost_forecast_60min.parquet
 
@@ -464,7 +457,7 @@ def export_xgboost_forecasts(
     df = forecast_df.copy()
     df["ts_hour"] = pd.to_datetime(df["ts_hour"])
 
-    # Kuinka monta tulevaa tuntia forecast_features taulu sisältää (esim. 24)
+    # Kuinka monta tulevaa tuntia forecast_features taulu sisältää (esim. 48)
     horizon = df["ts_hour"].nunique()
     print(f"[{segment}] XGBoost forecast horizon (hours) = {horizon}")
 
@@ -642,15 +635,15 @@ def export_xgboost_forecasts(
     out_df["timestamp"] = pd.to_datetime(out_df["timestamp"])
 
     # ---------------------------------------------------------------------
-    # 3) Tallennus Parquetiksi (24h, 6h, 60min)
+    # 3) Tallennus Parquetiksi (48h, 6h, 60min)
     # ---------------------------------------------------------------------
     out_dir = ANALYSES_ROOT / segment
     out_dir.mkdir(parents=True, exist_ok=True)
 
-    # 24h – koko horisontti
-    path_24 = out_dir / "xgboost_forecast_24h.parquet"
-    out_df.to_parquet(path_24, index=False)
-    print(f"[{segment}] Wrote {path_24}")
+    # 48h – koko horisontti
+    path_48 = out_dir / "xgboost_forecast_48h.parquet"
+    out_df.to_parquet(path_48, index=False)
+    print(f"[{segment}] Wrote {path_48}")
 
     # 6h – ensimmäiset 6 tuntia
     first_ts = out_df["timestamp"].min()
@@ -693,12 +686,12 @@ def main() -> None:
 
         5) Toista sama lane2:lle (avg_speed_lane_2 + vehicle_count)
 
-        6) Lue forecast_features (24h) ja generoi XGBoost-ennusteet
+        6) Lue forecast_features (48h) ja generoi XGBoost-ennusteet
            -> tallenna Parquet-tiedostoiksi:
 
                dbt_warehouse/analyses/<segment>/xgboost_forecast_60min.parquet
                dbt_warehouse/analyses/<segment>/xgboost_forecast_6h.parquet
-               dbt_warehouse/analyses/<segment>/xgboost_forecast_24h.parquet
+               dbt_warehouse/analyses/<segment>/xgboost_forecast_48h.parquet
     """
 
     print("=" * 72)
