@@ -285,6 +285,36 @@ def load_knn_forecast(segment: str, horizon: str) -> pd.DataFrame:
     return df
 
 
+@st.cache_data(ttl=3600)
+def load_xgboost_forecast(segment: str, horizon: str) -> pd.DataFrame:
+    """
+    Lataa XGBoost-ennusteen valitulle segmentille ja horisontille.
+
+    Oletettu tiedostorakenne:
+        dbt_warehouse/analyses/<segment>/xgboost_forecast_60min.parquet
+        dbt_warehouse/analyses/<segment>/xgboost_forecast_6h.parquet
+        dbt_warehouse/analyses/<segment>/xgboost_forecast_48h.parquet
+    """
+    seg = segment.lower()
+    base = ANALYSIS_DIR / seg
+
+    file_map = {
+        "60min": "xgboost_forecast_60min.parquet",
+        "6h": "xgboost_forecast_6h.parquet",
+        "48h": "xgboost_forecast_48h.parquet",
+    }
+    if horizon not in file_map:
+        raise ValueError(f"Tuntematon horisontti: {horizon}")
+
+    path = base / file_map[horizon]
+    if not path.exists():
+        raise FileNotFoundError(f"XGBoost-ennusteen Parquet puuttuu: {path}")
+
+    df = pd.read_parquet(path)
+    if "timestamp" in df.columns:
+        df["timestamp"] = pd.to_datetime(df["timestamp"])
+    return df
+
 
 # ------------------------------------------------------------
 # Asemaindeksin rakentaminen (UI-valintoja varten)
@@ -749,6 +779,162 @@ def show_knn_ui(
 
 
 
+def show_xgboost_ui(
+    selected_segment: str,
+    view_mode: str,
+    selected_tms: int | None,
+    corridor_tms: list[int] | None,
+    lane_mode: str,
+) -> None:
+    """
+    XGBoost-mallin UI.
+
+    Käyttää analyses/<segment>/xgboost_forecast_60min.parquet
+                      /xgboost_forecast_6h.parquet
+                      /xgboost_forecast_48h.parquet
+    """
+    st.header("XGBoost-ennusteet")
+
+    xgb_horizon = st.radio(
+        "XGBoost-ennustehorisontti",
+        [
+        #"60min", 
+        #"6h", 
+        "48h",
+        ],
+        index=0,          
+        horizontal=True,
+    )
+
+    try:
+        xgb_df = load_xgboost_forecast(selected_segment, xgb_horizon)
+    except FileNotFoundError as e:
+        st.warning(str(e))
+        return
+
+    # --------------------------------------------------------
+    # Valitse sarakkeet kaistavalinnan mukaan (ennustesarakkeet)
+    # --------------------------------------------------------
+    # Ensisijaiset nimet (suositus: sama kuin LR-ennusteissä)
+    if lane_mode == "Kaista 1":
+        speed_p = "speed_pred_lane1"
+        vol_p = "volume_pred_lane1"
+    elif lane_mode == "Kaista 2":
+        speed_p = "speed_pred_lane2"
+        vol_p = "volume_pred_lane2"
+    else:
+        speed_p = "speed_pred_mean"
+        vol_p = "volume_pred_total"
+
+    # Fallback: jos XGBoost-parquetissa onkin eri sarakenimet
+    # (esim. speed_lane1/volume_lane1 tai speed/volume)
+    def _pick_first_existing(candidates: list[str]) -> str | None:
+        for c in candidates:
+            if c in xgb_df.columns:
+                return c
+        return None
+
+    if lane_mode == "Kaista 1":
+        speed_col = _pick_first_existing([speed_p, "speed_lane1", "speed"])
+        vol_col   = _pick_first_existing([vol_p,   "volume_lane1", "volume"])
+    elif lane_mode == "Kaista 2":
+        speed_col = _pick_first_existing([speed_p, "speed_lane2", "speed"])
+        vol_col   = _pick_first_existing([vol_p,   "volume_lane2", "volume"])
+    else:
+        speed_col = _pick_first_existing([speed_p, "speed", "speed_lane1", "speed_lane2"])
+        vol_col   = _pick_first_existing([vol_p,   "volume", "volume_lane1", "volume_lane2"])
+
+    if speed_col is None and vol_col is None:
+        st.warning(
+            "XGBoost-ennustedatasta ei löytynyt nopeus-/määräsarakkeita. "
+            "Tarkista Parquetin sarakenimet."
+        )
+        with st.expander("Debug: xgb_df.columns"):
+            st.write(list(xgb_df.columns))
+        return
+
+    # ---------------- Asema ----------------
+    if view_mode == "Asema":
+        if selected_tms is None:
+            st.info("Valitse asema sivupalkista.")
+            return
+
+        df_station = xgb_df[xgb_df["tmsNumber"] == selected_tms].copy()
+        if df_station.empty:
+            st.info("Tälle asemalle ei ole XGBoost-ennustetta.")
+            return
+
+        df_station = df_station.sort_values("timestamp")
+
+        col_current, col_chart = st.columns([1, 2])
+        with col_current:
+            row0 = df_station.iloc[0]
+            st.write(
+                f"**Asema:** {row0.get('station_name', selected_tms)}  \n"
+                f"**TMS:** {row0.get('tmsNumber', selected_tms)}"
+            )
+            st.write(f"**Horisontti:** {xgb_horizon}")
+
+            r = df_station.iloc[0]
+            c1, c2 = st.columns(2)
+
+            if speed_col and speed_col in r and not pd.isna(r[speed_col]):
+                c1.metric("Nopeus", f"{r[speed_col]:.1f} km/h")
+            else:
+                c1.metric("Nopeus", "ei dataa")
+
+            if vol_col and vol_col in r and not pd.isna(r[vol_col]):
+                c2.metric("Määrä", f"{r[vol_col]:.0f} ajon./h")
+            else:
+                c2.metric("Määrä", "ei dataa")
+
+        with col_chart:
+            st.subheader("Ennuste – asema")
+            plot_cols = [c for c in [speed_col, vol_col] if c and c in df_station.columns]
+            if not plot_cols:
+                st.info("Ennustedatassa ei ole piirrettäviä sarakkeita.")
+            else:
+                st.line_chart(df_station[["timestamp"] + plot_cols].set_index("timestamp"))
+
+        with st.expander("XGBoost-raakadata (asema)"):
+            st.dataframe(df_station, use_container_width=True)
+
+    # ---------------- Tieosuus ----------------
+    else:
+        if not corridor_tms:
+            st.info("Valitse tieosuus sivupalkista.")
+            return
+
+        df_corr = xgb_df[xgb_df["tmsNumber"].isin(corridor_tms)].copy()
+        if df_corr.empty:
+            st.info("Tälle tieosuudelle ei ole XGBoost-ennustetta.")
+            return
+
+        df_corr = df_corr.sort_values("timestamp")
+
+        # Aggregointi: nopeus = mean, määrä = sum per timestamp
+        agg_dict: dict[str, str] = {}
+        if speed_col and speed_col in df_corr.columns:
+            agg_dict[speed_col] = "mean"
+        if vol_col and vol_col in df_corr.columns:
+            agg_dict[vol_col] = "sum"
+
+        if not agg_dict:
+            st.info("Ennustedatassa ei ole aggregoitavia sarakkeita.")
+            return
+
+        agg = df_corr.groupby("timestamp").agg(agg_dict).reset_index()
+
+        st.subheader("Ennuste – tieosuus (aggregoitu)")
+        chart_cols = [c for c in agg.columns if c != "timestamp"]
+        st.line_chart(agg.set_index("timestamp")[chart_cols])
+
+        with st.expander("XGBoost-raakadata (tieosuus)"):
+            st.dataframe(df_corr, use_container_width=True)
+
+
+
+
 
 # ============================================================
 # Pääfunktio
@@ -787,7 +973,7 @@ def main() -> None:
         st.header("Malli")
         model_choice = st.radio(
             "Valitse malli:",
-            ["Lineaariregressio", "KNN"],
+            ["Lineaariregressio", "KNN", "XGBoost"],
             index=0,
         )
 
@@ -896,14 +1082,23 @@ def main() -> None:
             current_df=current_df,
             forecast_df=forecast_df,
         )
-    else:
-        show_knn_ui(
+    elif model_choice =="KNN":
+            show_knn_ui(
             selected_segment=selected_segment,
             view_mode=view_mode,
             selected_tms=selected_tms,
             corridor_tms=corridor_tms,
             lane_mode=lane_mode,
         )
+
+    else:  # XGBoost
+        show_xgboost_ui(
+            selected_segment=selected_segment,
+            view_mode=view_mode,
+            selected_tms=selected_tms,
+            corridor_tms=corridor_tms,
+            lane_mode=lane_mode,
+    )    
 
 
 if __name__ == "__main__":
