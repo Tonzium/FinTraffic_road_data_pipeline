@@ -72,7 +72,7 @@ import joblib
 # ============================================================
 # PATHS (script located in notebooks/ directory)
 # ============================================================
-PROJECT_DIR = Path(__file__).resolve().parent.parent
+PROJECT_DIR = Path(__file__).resolve().parent
 
 DB_PATH = PROJECT_DIR / "data" / "warehouse" / "warehouse.duckdb"
 ANALYSES_ROOT = PROJECT_DIR / "dbt_warehouse" / "analyses"
