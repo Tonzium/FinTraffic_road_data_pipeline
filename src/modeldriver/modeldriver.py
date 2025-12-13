@@ -16,7 +16,7 @@ import sys
 import duckdb
 import pandas as pd
 import joblib
-from datetime import datetime
+from datetime import datetime, timezone
 
 # ============================================================
 # PATHS - Adjust based on your project structure
@@ -28,6 +28,32 @@ DB_PATH = PROJECT_DIR / "data" / "warehouse" / "warehouse.duckdb"
 ANALYSES_ROOT = PROJECT_DIR / "dbt_warehouse" / "analyses"
 MODELS_ROOT = PROJECT_DIR / "models"
 
+# List of exog features used in training (must match train_xgboost_strict.py)
+EXOG_COLS = [
+    # Time + calendar (cyclical + flags)
+    "hour_sin",
+    "hour_cos",
+    "weekday_sin",
+    "weekday_cos",
+    "month_sin",
+    "month_cos",
+    "is_rush_hour",
+    "is_weekend",
+    # Holidays
+    "is_holiday",
+    "days_to_holiday",
+    "days_from_holiday",
+    # Weather + derived flags
+    "temperature",
+    "precipitation",
+    "rain",
+    "snowfall",
+    "has_precipitation",
+    "is_freezing",
+    "slippery_conditions",
+    "challenging_conditions",
+]
+
 SEGMENTS = ["vt4"]
 
 
@@ -36,7 +62,7 @@ SEGMENTS = ["vt4"]
 # ============================================================
 def log(msg: str) -> None:
     """Print message with timestamp."""
-    timestamp = datetime.utcnow().strftime("%Y-%m-%d %H:%M:%S UTC")
+    timestamp = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
     print(f"[{timestamp}] {msg}")
 
 
@@ -44,21 +70,34 @@ def log(msg: str) -> None:
 # LOAD MODELS
 # ============================================================
 def load_models(segment: str) -> dict:
-    """Load all 4 trained models for a segment."""
+    """Load all 10 trained models for a segment."""
     seg_model_dir = MODELS_ROOT / segment
     
     if not seg_model_dir.exists():
         raise RuntimeError(f"Model directory not found: {seg_model_dir}")
     
+    # List of all 10 model files that exist
+    model_names = [
+        "speed_model_lane1",
+        "speed_model_lane2", 
+        "speed_model",
+        "volume_model_lane1",
+        "volume_model_lane2",
+        "volume_model",
+        "xgboost_speed_model_lane1",
+        "xgboost_speed_model_lane2",
+        "xgboost_volume_model_lane1",
+        "xgboost_volume_model_lane2"
+    ]
+    
     models = {}
-    for model_name in ["speed_model_lane1", "volume_model_lane1", 
-                       "speed_model_lane2", "volume_model_lane2"]:
+    for model_name in model_names:
         model_path = seg_model_dir / f"{model_name}.joblib"
         if not model_path.exists():
             raise RuntimeError(f"Model not found: {model_path}")
         models[model_name] = joblib.load(model_path)
     
-    log(f"✓ Loaded 4 models from {seg_model_dir}")
+    log(f"✓ Loaded {len(models)} models from {seg_model_dir}")
     return models
 
 
@@ -133,6 +172,10 @@ def update_current_state(segment: str) -> None:
     last2 = con.execute(sql2, [segment.lower()]).df()
     con.close()
     
+    if last1.empty or last2.empty:
+        log("⚠️  Warning: No recent observations found for current state")
+        return
+    
     # Merge lanes
     last = last1.merge(last2, on="tms_number", how="outer")
     
@@ -153,6 +196,108 @@ def update_current_state(segment: str) -> None:
     last.to_parquet(out_path, index=False)
     
     log(f"✓ Updated current_state.parquet ({len(last)} stations)")
+
+
+# ============================================================
+# HELPER: Detect model type and predict accordingly
+# ============================================================
+def predict_with_model(model, X: pd.DataFrame, forecast_df: pd.DataFrame = None) -> pd.Series:
+    """
+    Universal prediction function that handles both sklearn and MLForecast models.
+    
+    Args:
+        model: Trained model (sklearn Pipeline or MLForecast)
+        X: Feature dataframe (all 41 features)
+        forecast_df: Original dataframe with tms_number and ts_hour (needed for MLForecast)
+        
+    Returns:
+        Predictions as pandas Series
+    """
+    # Check if it's an MLForecast model wrapper
+    if hasattr(model, 'ts') and hasattr(model, 'models_'):
+        # This is an MLForecast model - needs special handling
+        
+        # Step 1: Determine horizon (number of future periods)
+        horizon = forecast_df['ts_hour'].nunique()
+        
+        # Step 2: Generate the future dataframe structure that MLForecast expects
+        # This creates the proper (unique_id, ds) grid based on training data
+        future_idx = model.make_future_dataframe(h=horizon)
+        
+        # Step 3: Prepare exog features in MLForecast format
+        # Extract only EXOG_COLS from forecast_df
+        available_exog = [col for col in EXOG_COLS if col in forecast_df.columns]
+        
+        if len(available_exog) != len(EXOG_COLS):
+            missing = set(EXOG_COLS) - set(available_exog)
+            log(f"⚠️  Warning: Missing EXOG_COLS: {missing}")
+        
+        # Build exog dataframe with unique_id and ds
+        future_exog = forecast_df[['tms_number', 'ts_hour'] + available_exog].copy()
+        future_exog = future_exog.rename(columns={
+            'tms_number': 'unique_id',
+            'ts_hour': 'ds'
+        })
+        future_exog['ds'] = pd.to_datetime(future_exog['ds'])
+        
+        # Step 4: Merge the MLForecast-generated structure with our exog features
+        X_ml = future_idx.merge(
+            future_exog,
+            on=['unique_id', 'ds'],
+            how='left'
+        )
+        
+        # Fill missing exog values with 0 (or you could use forward fill)
+        for col in available_exog:
+            if col in X_ml.columns:
+                X_ml[col] = X_ml[col].fillna(0)
+        
+        # Ensure columns are in correct order: unique_id, ds, then exog
+        cols = ['unique_id', 'ds'] + available_exog
+        missing_cols = [c for c in cols if c not in X_ml.columns]
+        if missing_cols:
+            raise RuntimeError(f"Missing columns after merge: {missing_cols}")
+        
+        X_ml = X_ml[cols]
+        
+        # Step 5: Call predict with the properly structured X_df
+        predictions = model.predict(
+            h=horizon,
+            X_df=X_ml,
+            level=None
+        )
+        
+        # Step 6: Extract predictions and align them back to forecast_df order
+        # Create a mapping key to match predictions back to original forecast_df rows
+        forecast_df_temp = forecast_df.copy()
+        forecast_df_temp['_merge_key'] = (
+            forecast_df_temp['tms_number'].astype(str) + '_' + 
+            pd.to_datetime(forecast_df_temp['ts_hour']).astype(str)
+        )
+        
+        predictions_temp = predictions.copy()
+        predictions_temp['_merge_key'] = (
+            predictions_temp['unique_id'].astype(str) + '_' + 
+            pd.to_datetime(predictions_temp['ds']).astype(str)
+        )
+        
+        # Get the prediction column name (should be the column that's not unique_id or ds)
+        pred_cols = [c for c in predictions.columns if c not in ('unique_id', 'ds')]
+        if len(pred_cols) != 1:
+            raise RuntimeError(f"Unexpected prediction columns: {pred_cols}")
+        pred_col = pred_cols[0]
+        
+        # Merge predictions back in the original order
+        result = forecast_df_temp[['_merge_key']].merge(
+            predictions_temp[['_merge_key', pred_col]],
+            on='_merge_key',
+            how='left'
+        )
+        
+        return result[pred_col].values
+    else:
+        # This is a standard sklearn model - use normal predict
+        return model.predict(X)
 
 
 # ============================================================
@@ -184,14 +329,39 @@ def generate_forecasts(segment: str) -> None:
     # Prepare feature matrix
     X = forecast_df[feature_cols]
     
+    # Validate features match what models expect
+    first_model = models["speed_model_lane1"]
+    if hasattr(first_model, 'feature_names_in_'):
+        expected_features = list(first_model.feature_names_in_)
+        if set(feature_cols) != set(expected_features):
+            missing = set(expected_features) - set(feature_cols)
+            extra = set(feature_cols) - set(expected_features)
+            if missing:
+                log(f"⚠️  Warning: Missing features: {missing}")
+            if extra:
+                log(f"⚠️  Warning: Extra features: {extra}")
+            # Reorder to match training
+            X = X[expected_features]
+            log(f"✓ Reordered features to match training")
+    
     # Generate predictions for both lanes
     log("Generating predictions...")
-    forecast_df["speed_pred_lane1"] = models["speed_model_lane1"].predict(X)
-    forecast_df["volume_pred_lane1"] = models["volume_model_lane1"].predict(X)
-    forecast_df["speed_pred_lane2"] = models["speed_model_lane2"].predict(X)
-    forecast_df["volume_pred_lane2"] = models["volume_model_lane2"].predict(X)
+    forecast_df["speed_pred_lane1"] = predict_with_model(models["speed_model_lane1"], X, forecast_df)
+    forecast_df["volume_pred_lane1"] = predict_with_model(models["volume_model_lane1"], X, forecast_df)
+    forecast_df["speed_pred_lane2"] = predict_with_model(models["speed_model_lane2"], X, forecast_df)
+    forecast_df["volume_pred_lane2"] = predict_with_model(models["volume_model_lane2"], X, forecast_df)
     
-    # Calculate aggregates
+    # Aggregate model predictions
+    forecast_df["speed_pred_agg"] = predict_with_model(models["speed_model"], X, forecast_df)
+    forecast_df["volume_pred_agg"] = predict_with_model(models["volume_model"], X, forecast_df)
+    
+    # XGBoost predictions (MLForecast models)
+    forecast_df["xgb_speed_pred_lane1"] = predict_with_model(models["xgboost_speed_model_lane1"], X, forecast_df)
+    forecast_df["xgb_speed_pred_lane2"] = predict_with_model(models["xgboost_speed_model_lane2"], X, forecast_df)
+    forecast_df["xgb_volume_pred_lane1"] = predict_with_model(models["xgboost_volume_model_lane1"], X, forecast_df)
+    forecast_df["xgb_volume_pred_lane2"] = predict_with_model(models["xgboost_volume_model_lane2"], X, forecast_df)
+    
+    # Calculate averages from lane-specific predictions
     forecast_df["speed_pred_mean"] = forecast_df[
         ["speed_pred_lane1", "speed_pred_lane2"]
     ].mean(axis=1)
@@ -199,6 +369,21 @@ def generate_forecasts(segment: str) -> None:
         forecast_df["volume_pred_lane1"].fillna(0) + 
         forecast_df["volume_pred_lane2"].fillna(0)
     )
+    
+    # XGBoost aggregates
+    forecast_df["xgb_speed_pred_mean"] = forecast_df[
+        ["xgb_speed_pred_lane1", "xgb_speed_pred_lane2"]
+    ].mean(axis=1)
+    forecast_df["xgb_volume_pred_total"] = (
+        forecast_df["xgb_volume_pred_lane1"].fillna(0) + 
+        forecast_df["xgb_volume_pred_lane2"].fillna(0)
+    )
+    
+    # Clip aggregate predictions too
+    forecast_df["speed_pred_mean"] = forecast_df["speed_pred_mean"].clip(lower=0, upper=150)
+    forecast_df["volume_pred_total"] = forecast_df["volume_pred_total"].clip(lower=0)
+    forecast_df["xgb_speed_pred_mean"] = forecast_df["xgb_speed_pred_mean"].clip(lower=0, upper=150)
+    forecast_df["xgb_volume_pred_total"] = forecast_df["xgb_volume_pred_total"].clip(lower=0)
     
     # Backwards compatible aliases
     forecast_df["speed_pred"] = forecast_df["speed_pred_mean"]
@@ -213,7 +398,11 @@ def generate_forecasts(segment: str) -> None:
         "speed_pred", "volume_pred",
         "speed_pred_lane1", "volume_pred_lane1",
         "speed_pred_lane2", "volume_pred_lane2",
-        "speed_pred_mean", "volume_pred_total"
+        "speed_pred_mean", "volume_pred_total",
+        "speed_pred_agg", "volume_pred_agg",
+        "xgb_speed_pred_lane1", "xgb_volume_pred_lane1",
+        "xgb_speed_pred_lane2", "xgb_volume_pred_lane2",
+        "xgb_speed_pred_mean", "xgb_volume_pred_total"
     ]].copy()
     
     # Save 6-hour forecast
