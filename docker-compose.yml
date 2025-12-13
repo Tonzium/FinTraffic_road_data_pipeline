@@ -6,8 +6,8 @@ services:
     image: kone:latest
     container_name: kone-nilviaeiset
     ports:
-      - "8888:8888"                    # Jupyter Lab
-      - "8080:8080"                    # dbt docs serve
+      - "8888:8888"
+      - "8080:8080"
     volumes:
       - .:/app
       - ./data:/app/data
@@ -28,31 +28,16 @@ services:
       --ServerApp.token=''
       --ServerApp.password=''
 
-  streamlit:
-    image: kone:latest            # käyttää samaa imagea
-    container_name: kone-streamlit
-    working_dir: /app
-    ports:
-      - "8501:8501"               # Streamlit oletusportti
-    volumes:
-      - .:/app
-      - ./data:/app/data
-      - /app/.venv
-    environment:
-      - PYTHONUNBUFFERED=1
-    command: >
-      uv run streamlit run streamlit_app.py
-      --server.port 8501
-      --server.address 0.0.0.0
-    restart: unless-stopped
-
   forecasts:
-    image: kone:latest            # käyttää samaa imagea
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: kone:latest
     container_name: kone-forecasts
     working_dir: /app
     volumes:
-      - .:/app                    # koodi + src/modeldriver
-      - ./data:/app/data          # DuckDB + dbt_warehouse jne.
+      - .:/app
+      - ./data:/app/data
       - /app/.venv
     environment:
       - PYTHONUNBUFFERED=1
@@ -60,6 +45,37 @@ services:
     command: >
       uv run python src/modeldriver/scheduler.py
     restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "test", "-f", "/app/dbt_warehouse/analyses/vt4/forecast_6h.parquet"]
+      interval: 10s
+      timeout: 5s
+      retries: 60
+      start_period: 120s
+
+  streamlit:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: kone:latest
+    container_name: kone-streamlit
+    working_dir: /app
+    ports:
+      - "8501:8501"
+    volumes:
+      - .:/app
+      - ./data:/app/data
+      - /app/.venv
+    environment:
+      - PYTHONUNBUFFERED=1
+    depends_on:
+      forecasts:
+        condition: service_healthy
+    command: >
+      uv run streamlit run streamlit_app.py
+      --server.port 8501
+      --server.address 0.0.0.0
+    restart: unless-stopped
+
 
 
 # ============================================================================
@@ -74,6 +90,13 @@ services:
 # Seuraavilla kerroilla (nopeampi, taustalle, kaikki palvelut):
 #   docker compose up -d
 #
+# Mitä tapahtuu käynnistyksessä:
+#   1. forecasts-kontti käynnistyy ja ajaa scheduler.py:n
+#   2. scheduler.py ajaa HETI modeldriver.py:n (generoi ennusteet)
+#   3. healthcheck tarkistaa, että forecast_6h.parquet on luotu
+#   4. Kun healthcheck OK → streamlit käynnistyy (dataa on valmiina!)
+#   5. scheduler jatkaa ennusteiden päivittämistä tunnin välein
+#
 # Käynnistä vain ennustepalvelu (forecasts) taustalla:
 #   docker compose up -d forecasts
 #
@@ -82,7 +105,7 @@ services:
 #   dbt docs (app):         http://localhost:8080
 #   Streamlit UI:           http://localhost:8501
 #   Forecast-scheduler:     pyörii taustalla (ei porttia), kirjoittaa ennusteet
-#                           Parquet-tiedostoihin vt4_ridge_prod.py:n logiikalla.
+#                           Parquet-tiedostoihin modeldriver.py:n logiikalla.
 
 # 2. KOMENTO-RIVI KÄYTTÖ (CLI)
 # -----------------------------
@@ -104,6 +127,12 @@ services:
 # Tarkastele ennustekontin (forecasts) logeja:
 #   docker compose logs -f forecasts
 #
+# Tarkista forecast-kontin healthcheck-tila:
+#   docker compose ps forecasts
+#
+# Pakota healthcheck tarkistus heti:
+#   docker compose exec forecasts test -f /app/dbt_warehouse/analyses/vt4/forecast_6h.parquet && echo "OK" || echo "NOT READY"
+#
 # (Streamlitiin ei yleensä tarvitse execata – se käynnistyy automaattisesti
 #  ja on käytettävissä selaimella portissa 8501.)
 
@@ -122,8 +151,31 @@ services:
 # Pysäytä vain ennustepalvelu:
 #   docker compose stop forecasts
 #
+# Käynnistä forecasts uudelleen (pakota ennusteiden regenerointi):
+#   docker compose restart forecasts
+#
 # Poista kontit + imaget:
 #   docker compose down --rmi all
 #
 # Poista myös volumet (.venv jne.):
 #   docker compose down -v
+
+# 5. TROUBLESHOOTING
+# ------------------
+# Jos Streamlit ei käynnisty:
+#   docker compose logs forecasts   # Tarkista onnistuiko ensimmäinen ennuste
+#   docker compose ps forecasts     # Tarkista healthcheck-tila (should be "healthy")
+#   docker compose logs streamlit   # Tarkista Streamlit-virheet
+#
+# Jos forecasts on "unhealthy":
+#   # Tarkista että forecast-tiedostot on luotu:
+#   docker compose exec forecasts ls -la /app/dbt_warehouse/analyses/vt4/
+#   # Jos tiedostoja ei ole, tarkista virheet:
+#   docker compose logs forecasts
+#
+# Jos haluat skipata healthcheck:n (esim. testaus):
+#   docker compose up streamlit --no-deps -d
+#
+# Healthcheck debuggaus:
+#   # Tarkista manuaalisesti onko tiedosto olemassa:
+#   docker compose exec forecasts test -f /app/dbt_warehouse/analyses/vt4/forecast_6h.parquet && echo "EXISTS" || echo "MISSING"

@@ -436,10 +436,10 @@ def show_linear_regression_ui(
                     st.write(f"**Aikaleima:** {latest_row['timestamp']}")
 
                 # Valitaan sarakkeet kaistavalinnan mukaan
-                if lane_mode == "Kaista 1":
+                if lane_mode == "Pohjoiseen":
                     speed_col = "speed_lane1"
                     vol_col = "volume_lane1"
-                elif lane_mode == "Kaista 2":
+                elif lane_mode == "Etelään":
                     speed_col = "speed_lane2"
                     vol_col = "volume_lane2"
                 else:
@@ -457,7 +457,7 @@ def show_linear_regression_ui(
 
                 if vol_col in latest_row:
                     try:
-                        m2.metric("Määrä", f"{latest_row[vol_col]:.0f} ajon./h")
+                        m2.metric("Ajoneuvoa tunnissa", f"{latest_row[vol_col]:.0f}")
                     except Exception:
                         m2.metric("Määrä", str(latest_row.get(vol_col)))
                 else:
@@ -471,10 +471,10 @@ def show_linear_regression_ui(
                 else:
                     fut_station = fut_station.sort_values("timestamp")
 
-                    if lane_mode == "Kaista 1":
+                    if lane_mode == "Pohjoiseen":
                         speed_p = "speed_pred_lane1"
                         vol_p = "volume_pred_lane1"
-                    elif lane_mode == "Kaista 2":
+                    elif lane_mode == "Etelään":
                         speed_p = "speed_pred_lane2"
                         vol_p = "volume_pred_lane2"
                     else:
@@ -537,10 +537,10 @@ def show_linear_regression_ui(
                 )
 
                 # Kaistavalinnan mukaiset sarakkeet
-                if lane_mode == "Kaista 1":
+                if lane_mode == "Pohjoiseen":
                     speed_col = "speed_lane1"
                     vol_col = "volume_lane1"
-                elif lane_mode == "Kaista 2":
+                elif lane_mode == "Etelään":
                     speed_col = "speed_lane2"
                     vol_col = "volume_lane2"
                 else:
@@ -560,7 +560,7 @@ def show_linear_regression_ui(
                 else:
                     m1.metric("Keskinopeus", "ei dataa")
 
-                m2.metric("Määrä (yht.)", f"{total_vol:.0f} ajon./h")
+                m2.metric("Ajoneuvoa tunnissa", f"{total_vol:.0f}")
 
         with col_chart:
             st.subheader("Ennuste – tieosuus (aggregoitu)")
@@ -568,10 +568,10 @@ def show_linear_regression_ui(
             if fut_corr.empty:
                 st.info("Ennustedataa ei löytynyt tälle tieosuudelle.")
             else:
-                if lane_mode == "Kaista 1":
+                if lane_mode == "Pohjoiseen":
                     speed_p = "speed_pred_lane1"
                     vol_p = "volume_pred_lane1"
-                elif lane_mode == "Kaista 2":
+                elif lane_mode == "Etelään":
                     speed_p = "speed_pred_lane2"
                     vol_p = "volume_pred_lane2"
                 else:
@@ -645,10 +645,10 @@ def show_knn_ui(
 
     # Kaistavalinnan mukaiset sarakkeet (UUSI FORMAATTI)
     # Parquetissa on nyt: speed_lane1, speed_lane2, speed, volume_lane1, volume_lane2, volume
-    if lane_mode == "Kaista 1":
+    if lane_mode == "Pohjoiseen":
         speed_col = "speed_lane1"
         vol_col = "volume_lane1"
-    elif lane_mode == "Kaista 2":
+    elif lane_mode == "Etelään":
         speed_col = "speed_lane2"
         vol_col = "volume_lane2"
     else:  # "Yhteensä" / oletus
@@ -684,7 +684,7 @@ def show_knn_ui(
 
         with col3:
             if vol_col in row and not pd.isna(row[vol_col]):
-                st.metric("Määrä", f"{row[vol_col]:.0f} ajon./h")
+                st.metric("Ajoneuvoa tunnissa", f"{row[vol_col]:.0f}")
             else:
                 st.metric("Määrä", "ei dataa")
 
@@ -816,10 +816,10 @@ def show_xgboost_ui(
     # Valitse sarakkeet kaistavalinnan mukaan (ennustesarakkeet)
     # --------------------------------------------------------
     # Ensisijaiset nimet (suositus: sama kuin LR-ennusteissä)
-    if lane_mode == "Kaista 1":
+    if lane_mode == "Pohjoiseen":
         speed_p = "speed_pred_lane1"
         vol_p = "volume_pred_lane1"
-    elif lane_mode == "Kaista 2":
+    elif lane_mode == "Etelään":
         speed_p = "speed_pred_lane2"
         vol_p = "volume_pred_lane2"
     else:
@@ -834,10 +834,10 @@ def show_xgboost_ui(
                 return c
         return None
 
-    if lane_mode == "Kaista 1":
+    if lane_mode == "Pohjoiseen":
         speed_col = _pick_first_existing([speed_p, "speed_lane1", "speed"])
         vol_col   = _pick_first_existing([vol_p,   "volume_lane1", "volume"])
-    elif lane_mode == "Kaista 2":
+    elif lane_mode == "Etelään":
         speed_col = _pick_first_existing([speed_p, "speed_lane2", "speed"])
         vol_col   = _pick_first_existing([vol_p,   "volume_lane2", "volume"])
     else:
@@ -884,7 +884,7 @@ def show_xgboost_ui(
                 c1.metric("Nopeus", "ei dataa")
 
             if vol_col and vol_col in r and not pd.isna(r[vol_col]):
-                c2.metric("Määrä", f"{r[vol_col]:.0f} ajon./h")
+                c2.metric("Ajoneuvoa tunnissa", f"{r[vol_col]:.0f}")
             else:
                 c2.metric("Määrä", "ei dataa")
 
@@ -1031,7 +1031,7 @@ def main() -> None:
 
             lane_mode = st.radio(
                 "Kaista",
-                ["Kaista 1", "Kaista 2", "Yhteensä"],
+                ["Pohjoiseen", "Etelään", "Yhteensä"],
                 index=2,
             )
         corridor_tms = None
@@ -1054,7 +1054,7 @@ def main() -> None:
 
             lane_mode = st.radio(
                 "Kaista",
-                ["Kaista 1", "Kaista 2", "Yhteensä"],
+                ["Pohjoiseen", "Etelään", "Yhteensä"],
                 index=2,
             )
 
