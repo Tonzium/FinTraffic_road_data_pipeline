@@ -431,6 +431,39 @@ def export_current_state(df, tms_number, out_dir):
 # PIPELINE
 # ============================================================
 
+def get_all_tms_ids() -> list[int]:
+    """
+    Hakee kaikki TMS-asemat DuckDB:stä.
+    Käytetään kun ajetaan koko KNN-pipeline kaikille asemille.
+    """
+    con = get_connection()
+    try:
+        rows = con.execute("""
+            SELECT DISTINCT tms_number
+            FROM gold.traffic_and_weather_lane1
+            ORDER BY tms_number
+        """).fetchall()
+        return [int(r[0]) for r in rows]
+    finally:
+        con.close()
+
+
+def run_for_all_tms():
+    """
+    Ajaa KNN-malliputken kaikille TMS-asemille.
+    Tämä on 'batch runner', joka kutsuu run_for_tms(tms).
+    """
+    tms_list = get_all_tms_ids()
+    print(f"Found {len(tms_list)} TMS stations.")
+
+    for tms in tms_list:
+        print(f"\n=== Ajetaan KNN TMS {tms} ===")
+        try:
+            run_for_tms(tms)
+        except Exception as e:
+            print(f"[WARN] TMS {tms} failed: {e}")
+
+
 def run_for_tms(tms_number):
     print(f"KNN lane1 + lane2 TMS {tms_number}")
 
@@ -494,8 +527,28 @@ def run_for_tms(tms_number):
 # ============================================================
 
 if __name__ == "__main__":
-    if len(sys.argv) < 2:
-        print("Usage: python Gold-KNN-Jaakko.py <TMS>")
-        sys.exit(1)
+    import argparse
 
-    run_for_tms(int(sys.argv[1]))
+    parser = argparse.ArgumentParser()
+    # legacy: python Gold-KNN-Jaakko.py 12345
+    parser.add_argument("tms", nargs="?", type=int, help="(legacy) TMS numero")
+    # uusi: python Gold-KNN-Jaakko.py --tms 12345
+    parser.add_argument("--tms", dest="tms_flag", type=int, help="Aja vain yksi TMS-asema")
+    # uusi: python Gold-KNN-Jaakko.py --all
+    parser.add_argument("--all", action="store_true", help="Aja kaikki TMS-asemat")
+    args = parser.parse_args()
+
+    if args.all:
+        run_for_all_tms()
+    else:
+        tms = args.tms_flag if args.tms_flag is not None else args.tms
+        if tms is None:
+            print(
+                "Usage:\n"
+                "  python Gold-KNN-Jaakko.py 12345\n"
+                "  python Gold-KNN-Jaakko.py --tms 12345\n"
+                "  python Gold-KNN-Jaakko.py --all"
+            )
+            sys.exit(1)
+        run_for_tms(int(tms))
+
