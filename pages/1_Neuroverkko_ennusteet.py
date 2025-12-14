@@ -84,18 +84,6 @@ def get_training_history_images():
     return sorted(images)
 
 
-@st.cache_data
-def get_model_performance_images(model_type="lstm_speed_model", lane=1):
-    """Get model performance visualization images."""
-    model_dir = NEURAL_RESULTS_DIR / model_type / f"lane{lane}"
-
-    if not model_dir.exists():
-        return []
-
-    images = list(model_dir.glob("*.png"))
-    return sorted(images)
-
-
 def create_interactive_plot(df, station_id, station_name, metric="speed"):
     """Create an interactive plotly chart for predictions."""
     station_df = df[df["tmsNumber"] == station_id].copy()
@@ -155,7 +143,6 @@ with st.sidebar:
 
     st.header("Näkymävalinnat")
     show_predictions = st.checkbox("Näytä ennusteet", value=True)
-    show_performance = st.checkbox("Näytä mallin suorituskyky", value=True)
     show_training = st.checkbox("Näytä harjoitushistoria", value=False)
 
 
@@ -274,72 +261,7 @@ if show_predictions:
             st.info("Ei dataa saatavilla")
 
 
-# Section 2: Model Performance
-if show_performance:
-    st.header("Mallin testidatan suorituskyky")
-
-    col1, col2 = st.columns(2)
-
-    with col1:
-        model_type_speed = st.selectbox(
-            "Speed Model",
-            ["lstm_speed_model", "transformer_speed_model"],
-            index=0
-        )
-
-    with col2:
-        model_type_volume = st.selectbox(
-            "Volume Model",
-            ["lstm_volume_model", "transformer_volume_model"],
-            index=0
-        )
-
-    # Speed Model Performance
-    st.subheader(f"Nopeusmallin suorituskyky ({model_type_speed})")
-
-    speed_images = get_model_performance_images(model_type_speed, lane)
-
-    if speed_images:
-        selected_speed_batch = st.select_slider(
-            "Valitse asema joukko",
-            options=range(1, len(speed_images) + 1),
-            value=1,
-            key="speed_batch"
-        )
-
-        img_path = speed_images[selected_speed_batch - 1]
-        st.image(str(img_path), caption=f"Ennuste vs toteutunut - {img_path.stem}")
-
-        st.caption(f"Näytetään asemat: {selected_speed_batch} / {len(speed_images)}")
-    else:
-        st.info(f"Ei löydetty: {model_type_speed} Lane {lane}")
-        st.write(f"Odotettu lokaatio: `{NEURAL_RESULTS_DIR / model_type_speed / f'lane{lane}'}`")
-
-    st.divider()
-
-    # Volume Model Performance
-    st.subheader(f"Nopeusmallin suorituskyky ({model_type_volume})")
-
-    volume_images = get_model_performance_images(model_type_volume, lane)
-
-    if volume_images:
-        selected_volume_batch = st.select_slider(
-            "Valitse asema joukko",
-            options=range(1, len(volume_images) + 1),
-            value=1,
-            key="volume_batch"
-        )
-
-        img_path = volume_images[selected_volume_batch - 1]
-        st.image(str(img_path), caption=f"Ennuste vs toteutunut - {img_path.stem}")
-
-        st.caption(f"Näytetään asemat {selected_volume_batch} / {len(volume_images)}")
-    else:
-        st.info(f"Ei löydetty: {model_type_volume} Lane {lane}")
-        st.write(f"Odotettu lokaatio: `{NEURAL_RESULTS_DIR / model_type_volume / f'lane{lane}'}`")
-
-
-# Section 3: Training History
+# Section 2: Training History
 if show_training:
     st.header("Opetushistoria")
 
