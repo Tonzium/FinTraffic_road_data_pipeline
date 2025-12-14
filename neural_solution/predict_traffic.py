@@ -1,9 +1,14 @@
 #!/usr/bin/env python3
 """
+Run this file before evaluate_model.py
+
 Traffic Speed Prediction using Weather Forecast (Chained Prediction)
 
 This script:
 1. Loads the latest 168 hours of actual traffic data.
+    - Loads latest LSTM volume model + Transformer speed model
+    - Makes predictions for future traffic
+    - Creates prediction files
 2. Loads 16-day weather forecast.
 3. Loads TWO models:
    - Volume Model: Predicts vehicle_count.
@@ -12,10 +17,16 @@ This script:
    - Predict Volume(t+1)
    - Predict Speed(t+1)
    - Update history with predictions + forecast weather.
-5. Saves predictions to parquet files.
+5. Saves predictions to parquet files:
+    neural_solution/predictions/
+    ├── current_state_vt4_lane1_YYYYMMDD_HHMMSS.parquet  ← Current traffic state
+    ├── forecast_vt4_lane1_YYYYMMDD_HHMMSS.parquet       ← Future predictions
+    ├── current_state_vt4_lane2_YYYYMMDD_HHMMSS.parquet
+    └── forecast_vt4_lane2_YYYYMMDD_HHMMSS.parquet
 
 Usage:
-    # Use transformer for speed, LSTM for volume (recommended)
+    # Use different model for speed and volume
+    # transformer for speed, LSTM for volume (recommended)
     python predict_traffic.py --lane 1 --speed-model transformer --volume-model lstm
 
     # Use LSTM for both
@@ -115,6 +126,8 @@ def load_historical_traffic(lane_num, station_id, hours=SEQ_LEN):
             hour_sin, hour_cos,
             weekday_sin, weekday_cos,
             month_sin, month_cos,
+            is_rush_hour,
+            is_weekend,
             temperature,
             precipitation,
             is_daylight,
@@ -148,6 +161,8 @@ def load_forecast_features(station_id, hours=None):
             hour_sin, hour_cos,
             weekday_sin, weekday_cos,
             month_sin, month_cos,
+            is_rush_hour,
+            is_weekend,
             temperature,
             precipitation,
             is_daylight,
@@ -180,11 +195,13 @@ def predict_chained(speed_model_pack, vol_model_pack, station_id, historical_df,
     # Speed Model Features: target_speed, vehicle_count, ...
     speed_features = ['target_speed', 'vehicle_count', 'hour_sin', 'hour_cos',
                       'weekday_sin', 'weekday_cos', 'month_sin', 'month_cos',
+                      'is_rush_hour', 'is_weekend',
                       'temperature', 'precipitation', 'is_daylight', 'challenging_conditions']
-    
+
     # Volume Model Features: vehicle_count, ... (No target_speed)
     vol_features = ['vehicle_count', 'hour_sin', 'hour_cos',
                     'weekday_sin', 'weekday_cos', 'month_sin', 'month_cos',
+                    'is_rush_hour', 'is_weekend',
                     'temperature', 'precipitation', 'is_daylight', 'challenging_conditions']
 
     non_cyclic_speed = [c for c in speed_features if c not in cyclic_features]
