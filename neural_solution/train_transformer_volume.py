@@ -19,6 +19,8 @@ import numpy as np
 import pickle
 import tensorflow as tf
 import gc
+import joblib  # For saving training metrics
+from datetime import datetime  # For timestamping
 from sklearn.preprocessing import MinMaxScaler
 
 # Suppress sklearn feature names warning
@@ -29,7 +31,7 @@ from tensorflow.keras.layers import (
     Input, Dense, Dropout, Embedding, Flatten, Concatenate,
     LayerNormalization, MultiHeadAttention, GlobalAveragePooling1D
 )
-from tensorflow.keras.callbacks import EarlyStopping, ReduceLROnPlateau, ModelCheckpoint
+from tensorflow.keras.callbacks import EarlyStopping, ReduceLROnPlateau, ModelCheckpoint, TensorBoard  # Added TensorBoard
 from tensorflow.keras.regularizers import l2
 from tensorflow.keras.optimizers import Adam
 
@@ -64,6 +66,60 @@ MODEL_PREFIX = "transformer_volume_model"
 SCALER_PREFIX = "transformer_volume_scaler"
 MAP_PREFIX = "transformer_volume_map"
 TARGET_COL = "vehicle_count"
+
+# Directories for TensorBoard and metrics
+LOGS_DIR = "logs"
+METRICS_DIR = "metrics"
+os.makedirs(LOGS_DIR, exist_ok=True)
+os.makedirs(METRICS_DIR, exist_ok=True)
+
+
+def create_tensorboard_callback(model_prefix, lane_num, version):
+    """Create TensorBoard callback for training visualization."""
+    timestamp = datetime.now().strftime("%Y%m%d-%H%M%S")
+    log_dir = os.path.join(LOGS_DIR, f"{model_prefix}", f"lane{lane_num}", f"v{version:03d}_{timestamp}")
+    tensorboard_callback = TensorBoard(
+        log_dir=log_dir, histogram_freq=1, write_graph=True,
+        write_images=False, update_freq='epoch', profile_batch='10,20'
+    )
+    print(f"\n{'='*60}")
+    print(f"TensorBoard enabled: {log_dir}")
+    print(f"View: tensorboard --logdir={LOGS_DIR}/{model_prefix}/lane{lane_num}")
+    print(f"{'='*60}\n")
+    return tensorboard_callback
+
+
+def save_training_metrics(history, test_metrics, model_prefix, lane_num, version):
+    """Save training metrics using joblib."""
+    metrics_data = {
+        'history': {
+            'loss': history.history.get('loss', []),
+            'val_loss': history.history.get('val_loss', []),
+            'mae': history.history.get('mae', []),
+            'val_mae': history.history.get('val_mae', []),
+            'epochs': len(history.history.get('loss', []))
+        },
+        'test_metrics': test_metrics,
+        'metadata': {
+            'model_prefix': model_prefix, 'lane': lane_num, 'version': version,
+            'timestamp': datetime.now().isoformat(),
+            'config': {
+                'epochs': EPOCHS, 'batch_size': TRANSFORMER_BATCH_SIZE,
+                'seq_len': TRANSFORMER_SEQ_LEN, 'pred_steps': PRED_STEPS,
+                'learning_rate': LEARNING_RATE, 'transformer_blocks': TRANSFORMER_BLOCKS,
+                'attention_heads': ATTENTION_HEADS, 'dropout_rate': TRANSFORMER_DROPOUT
+            }
+        }
+    }
+    metrics_path = os.path.join(METRICS_DIR, f"{model_prefix}_lane{lane_num}_v{version:03d}_metrics.joblib")
+    joblib.dump(metrics_data, metrics_path, compress=3)
+    print(f"\n{'='*60}")
+    print(f"Metrics saved: {metrics_path}")
+    print(f"  Test MAE: {test_metrics.get('mae', 'N/A'):.2f}")
+    print(f"  Test RMSE: {test_metrics.get('rmse', 'N/A'):.2f}")
+    print(f"{'='*60}\n")
+    return metrics_path
+
 
 class TrafficDataGenerator(tf.keras.utils.Sequence):
     """
@@ -184,6 +240,8 @@ def load_data_all_stations(lane_num):
             hour_sin, hour_cos,
             weekday_sin, weekday_cos,
             month_sin, month_cos,
+            is_rush_hour,
+            is_weekend,
             temperature,
             precipitation,
             is_daylight,
@@ -297,15 +355,18 @@ def train_lane(lane_num):
     checkpoint_path = f"models/lane{lane_num}/temp_best_transformer_vol.keras"
     checkpoint = ModelCheckpoint(checkpoint_path, monitor='val_loss', save_best_only=True, verbose=1)
 
+    # TensorBoard callback
+    tensorboard_cb = create_tensorboard_callback(MODEL_PREFIX, lane_num, version)
+
     print("Starting Training...")
     history = model.fit(
         train_gen,
         validation_data=test_gen,
         epochs=EPOCHS,
-        callbacks=[early_stop, reduce_lr, checkpoint],
+        callbacks=[early_stop, reduce_lr, checkpoint, tensorboard_cb],  # Added tensorboard_cb
         verbose=1,
         workers=2, # Reduced workers as vectorized gen is fast
-        use_multiprocessing=False 
+        use_multiprocessing=False
     )
     
     # SAFETY SAVE: Save the final model immediately after training, before any eval code might crash
@@ -318,10 +379,16 @@ def train_lane(lane_num):
     print("Evaluating...")
     eval_results = model.evaluate(test_gen, verbose=1)
     test_mse, test_mae = eval_results[0], eval_results[1]
-    
+    test_rmse = np.sqrt(test_mse)  # Calculate RMSE
+
     # Quick metrics check
     print(f"Test MSE: {test_mse:.4f}")
     print(f"Test MAE: {test_mae:.2f} (Normalized)")
+    print(f"Test RMSE: {test_rmse:.2f} (Normalized)")  # Print RMSE
+
+    # Save training metrics with joblib
+    test_metrics = {'mae': float(test_mae), 'rmse': float(test_rmse), 'mse': float(test_mse)}
+    save_training_metrics(history, test_metrics, MODEL_PREFIX, lane_num, version)
 
     # For accurate inverse-transform MAE, calculate on subset
     # We'll assume the normalized MAE is a good enough proxy for saving, or use a quick sample

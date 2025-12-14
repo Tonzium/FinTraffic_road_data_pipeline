@@ -27,6 +27,8 @@ import numpy as np
 import pickle
 import tensorflow as tf
 import gc # Import garbage collector for explicit memory management
+import joblib  # For saving training metrics
+from datetime import datetime  # For timestamping
 from sklearn.preprocessing import MinMaxScaler
 
 # Suppress sklearn feature names warning
@@ -34,7 +36,7 @@ warnings.filterwarnings('ignore', message='X does not have valid feature names')
 
 from tensorflow.keras.models import Model
 from tensorflow.keras.layers import Input, LSTM, Dense, Dropout, Embedding, Flatten, Concatenate, BatchNormalization
-from tensorflow.keras.callbacks import EarlyStopping, ReduceLROnPlateau, ModelCheckpoint
+from tensorflow.keras.callbacks import EarlyStopping, ReduceLROnPlateau, ModelCheckpoint, TensorBoard  # Added TensorBoard
 from tensorflow.keras.regularizers import l2
 from tensorflow.keras.optimizers import Adam
 
@@ -65,6 +67,12 @@ from src.train_visualizer import plot_training_history, create_training_summary
 MODEL_PREFIX = "lstm_speed_model"
 SCALER_PREFIX = "lstm_speed_scaler"
 MAP_PREFIX = "lstm_speed_map"
+
+# Directories for TensorBoard and metrics
+LOGS_DIR = "logs"
+METRICS_DIR = "metrics"
+os.makedirs(LOGS_DIR, exist_ok=True)
+os.makedirs(METRICS_DIR, exist_ok=True)
 
 
 def load_data_all_stations(lane_num):
@@ -108,6 +116,8 @@ def load_data_all_stations(lane_num):
             hour_sin, hour_cos,
             weekday_sin, weekday_cos,
             month_sin, month_cos,
+            is_rush_hour,
+            is_weekend,
             temperature,
             precipitation,
             is_daylight,
@@ -174,6 +184,79 @@ def create_sequences(df, seq_len, pred_steps, feature_cols, target_col, station_
             all_X_stat.append(stat_idx)
 
     return np.array(all_X_seq), np.array(all_X_stat), np.array(all_y)
+
+
+def create_tensorboard_callback(model_prefix, lane_num, version):
+    """
+    Create TensorBoard callback for training visualization.
+    This works ALONGSIDE existing metadata saving.
+    """
+    timestamp = datetime.now().strftime("%Y%m%d-%H%M%S")
+    log_dir = os.path.join(LOGS_DIR, f"{model_prefix}", f"lane{lane_num}", f"v{version:03d}_{timestamp}")
+
+    tensorboard_callback = TensorBoard(
+        log_dir=log_dir,
+        histogram_freq=1,
+        write_graph=True,
+        write_images=False,
+        update_freq='epoch',
+        profile_batch='10,20',
+        embeddings_freq=1
+    )
+
+    print(f"\n{'='*60}")
+    print(f"TensorBoard enabled:")
+    print(f"  Logs: {log_dir}")
+    print(f"  View: tensorboard --logdir={LOGS_DIR}/{model_prefix}/lane{lane_num}")
+    print(f"  URL: http://localhost:6006")
+    print(f"{'='*60}\n")
+
+    return tensorboard_callback
+
+
+def save_training_metrics(history, test_metrics, model_prefix, lane_num, version):
+    """
+    Save training metrics using joblib.
+    This is IN ADDITION to existing metadata saving.
+    """
+    metrics_data = {
+        'history': {
+            'loss': history.history.get('loss', []),
+            'val_loss': history.history.get('val_loss', []),
+            'mae': history.history.get('mae', []),
+            'val_mae': history.history.get('val_mae', []),
+            'epochs': len(history.history.get('loss', []))
+        },
+        'test_metrics': test_metrics,
+        'metadata': {
+            'model_prefix': model_prefix,
+            'lane': lane_num,
+            'version': version,
+            'timestamp': datetime.now().isoformat(),
+            'config': {
+                'epochs': EPOCHS,
+                'batch_size': BATCH_SIZE,
+                'seq_len': SEQ_LEN,
+                'pred_steps': PRED_STEPS,
+                'learning_rate': LEARNING_RATE,
+                'lstm_units_layer1': LSTM_UNITS_LAYER1,
+                'lstm_units_layer2': LSTM_UNITS_LAYER2,
+                'dropout_rate': DROPOUT_RATE
+            }
+        }
+    }
+
+    metrics_filename = f"{model_prefix}_lane{lane_num}_v{version:03d}_metrics.joblib"
+    metrics_path = os.path.join(METRICS_DIR, metrics_filename)
+    joblib.dump(metrics_data, metrics_path, compress=3)
+
+    print(f"\n{'='*60}")
+    print(f"Metrics saved: {metrics_path}")
+    print(f"  Test MAE: {test_metrics.get('mae', 'N/A'):.2f}")
+    print(f"  Test RMSE: {test_metrics.get('rmse', 'N/A'):.2f}")
+    print(f"{'='*60}\n")
+
+    return metrics_path
 
 
 def build_multi_station_model(seq_input_shape, num_stations, output_steps):
@@ -385,6 +468,9 @@ def train_lane(lane_num):
     checkpoint_path = f"models/lane{lane_num}/temp_best_lstm_speed.keras"
     checkpoint = ModelCheckpoint(checkpoint_path, monitor='val_loss', save_best_only=True, verbose=1)
 
+    # TensorBoard callback
+    tensorboard_cb = create_tensorboard_callback(MODEL_PREFIX, lane_num, version)
+
     print(f"\n{'='*80}")
     print("STARTING TRAINING")
     print(f"{'='*80}\n")
@@ -394,7 +480,7 @@ def train_lane(lane_num):
         validation_split=VALIDATION_SPLIT,
         epochs=EPOCHS,
         batch_size=BATCH_SIZE,
-        callbacks=[early_stop, reduce_lr, checkpoint],
+        callbacks=[early_stop, reduce_lr, checkpoint, tensorboard_cb],  # Added tensorboard_cb
         verbose=1
     )
     
@@ -441,9 +527,19 @@ def train_lane(lane_num):
     # Calculate final metrics
     test_mse = np.mean((y_test_real - y_pred_real) ** 2)
     test_mae = np.mean(np.abs(y_test_real - y_pred_real))
+    test_rmse = np.sqrt(test_mse)  # Calculate RMSE
 
     print(f"Test MSE: {test_mse:.4f} (km/h)²")
     print(f"Test MAE: {test_mae:.2f} km/h")
+    print(f"Test RMSE: {test_rmse:.2f} km/h")  # Print RMSE
+
+    # Save training metrics with joblib (IN ADDITION to existing metadata)
+    test_metrics = {
+        'mae': float(test_mae),
+        'rmse': float(test_rmse),
+        'mse': float(test_mse)
+    }
+    save_training_metrics(history, test_metrics, MODEL_PREFIX, lane_num, version)
 
     # 10. Save Artifacts (Rename)
     final_model_path = get_model_filename(lane_num, version, test_mae, prefix=MODEL_PREFIX)
