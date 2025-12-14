@@ -9,6 +9,8 @@ Evaluates the ENTIRE chained prediction pipeline:
 
 This shows TRUE production performance vs individual model evaluation.
 
+By default its transformer for speed and lstm for volume
+
 Usage:
     python evaluate_chained_prediction.py --lane 1 --volume-version 2 --speed-version 3
     python evaluate_chained_prediction.py --lane 2 --volume-version 2 --speed-version 1
@@ -162,10 +164,15 @@ def evaluate_chained_system(lane_num, volume_version, speed_version, max_hours=5
 
     test_df = test_df.ffill().bfill()
 
-    # Feature columns (same as training)
-    feature_cols = [c for c in test_df.columns if c not in ['tms_number', 'ts_hour']]
+    # Feature columns - SEPARATE for volume and speed models (like in training!)
+    # Speed model features (14): includes target_speed
+    speed_feature_cols = [c for c in test_df.columns if c not in ['tms_number', 'ts_hour']]
+
+    # Volume model features (13): EXCLUDES target_speed
+    volume_feature_cols = [c for c in speed_feature_cols if c != 'target_speed']
+
     cyclic_features = ['hour_sin', 'hour_cos', 'weekday_sin', 'weekday_cos', 'month_sin', 'month_cos']
-    non_cyclic_features = [c for c in feature_cols if c not in cyclic_features]
+    non_cyclic_features = [c for c in speed_feature_cols if c not in cyclic_features]
 
     # Results storage
     all_results = []
@@ -184,8 +191,9 @@ def evaluate_chained_system(lane_num, volume_version, speed_version, max_hours=5
         # Limit to max_hours for speed
         station_df = station_df.tail(min(max_hours, len(station_df)))
 
-        # Scale features
-        station_df[non_cyclic_features] = volume_scaler.transform(station_df[non_cyclic_features])
+        # Scale features using SPEED scaler (has all features including target_speed)
+        # Volume scaler doesn't include target_speed, so would fail!
+        station_df[non_cyclic_features] = speed_scaler.transform(station_df[non_cyclic_features])
 
         # Get station indices
         vol_idx = volume_station_map[station_id]
@@ -209,31 +217,32 @@ def evaluate_chained_system(lane_num, volume_version, speed_version, max_hours=5
         for i in range(SEQ_LEN, len(station_df)):
             timestamp = station_df.iloc[i]['ts_hour']
 
-            # Get sequence
-            seq_data = station_df.iloc[i-SEQ_LEN:i][feature_cols].values
+            # Get sequences - DIFFERENT for volume and speed models!
+            seq_data_speed = station_df.iloc[i-SEQ_LEN:i][speed_feature_cols].values  # 14 features
+            seq_data_volume = station_df.iloc[i-SEQ_LEN:i][volume_feature_cols].values  # 13 features
 
             # Actual values
             actual_speed_scaled = station_df.iloc[i]['target_speed']
             actual_volume_scaled = station_df.iloc[i]['vehicle_count']
 
             # === CHAINED PREDICTION ===
-            # Step 1: Predict volume
-            X_seq_vol = np.array([seq_data])
+            # Step 1: Predict volume (use 13-feature sequence)
+            X_seq_vol = np.array([seq_data_volume])
             X_stat_vol = np.array([vol_idx])
             pred_volume_scaled = volume_model.predict([X_seq_vol, X_stat_vol], verbose=0)[0, 0]
 
-            # Step 2: Replace vehicle_count in features with PREDICTED value
-            seq_data_with_pred_volume = seq_data.copy()
-            seq_data_with_pred_volume[-1, vehicle_count_idx] = pred_volume_scaled
+            # Step 2: Replace vehicle_count in SPEED features with PREDICTED value
+            seq_data_speed_with_pred_volume = seq_data_speed.copy()
+            seq_data_speed_with_pred_volume[-1, vehicle_count_idx] = pred_volume_scaled
 
-            # Step 3: Predict speed using PREDICTED volume
-            X_seq_speed = np.array([seq_data_with_pred_volume])
+            # Step 3: Predict speed using PREDICTED volume (use 14-feature sequence)
+            X_seq_speed = np.array([seq_data_speed_with_pred_volume])
             X_stat_speed = np.array([speed_idx])
             pred_speed_chained_scaled = speed_model.predict([X_seq_speed, X_stat_speed], verbose=0)[0, 0]
 
             # === INDIVIDUAL PREDICTION (for comparison) ===
-            # Speed model with ACTUAL volume
-            X_seq_speed_actual = np.array([seq_data])
+            # Speed model with ACTUAL volume (use 14-feature sequence)
+            X_seq_speed_actual = np.array([seq_data_speed])
             pred_speed_individual_scaled = speed_model.predict([X_seq_speed_actual, X_stat_speed], verbose=0)[0, 0]
 
             # Inverse transform to real values
@@ -248,13 +257,13 @@ def evaluate_chained_system(lane_num, volume_version, speed_version, max_hours=5
             dummy_speed[0, target_speed_idx] = actual_speed_scaled
             actual_speed = speed_scaler.inverse_transform(dummy_speed)[0, target_speed_idx]
 
-            # Volume
+            # Volume (use speed_scaler since we scaled everything with it)
             dummy_vol = np.zeros((1, len(non_cyclic_features)))
             dummy_vol[0, vehicle_count_idx] = pred_volume_scaled
-            pred_volume = volume_scaler.inverse_transform(dummy_vol)[0, vehicle_count_idx]
+            pred_volume = speed_scaler.inverse_transform(dummy_vol)[0, vehicle_count_idx]
 
             dummy_vol[0, vehicle_count_idx] = actual_volume_scaled
-            actual_volume = volume_scaler.inverse_transform(dummy_vol)[0, vehicle_count_idx]
+            actual_volume = speed_scaler.inverse_transform(dummy_vol)[0, vehicle_count_idx]
 
             # Store results
             timestamps.append(timestamp)
