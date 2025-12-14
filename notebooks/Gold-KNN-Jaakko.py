@@ -431,6 +431,53 @@ def export_current_state(df, tms_number, out_dir):
 # PIPELINE
 # ============================================================
 
+# ============================================================
+# KNN JOBLIB BUNDLES (6 tiedostoa, suoraan models/<segment>/)
+# ============================================================
+
+SAVE_KNN_JOBLIB_BUNDLES = True
+
+KNN_BUNDLE_DIR = MODELS_ROOT / SEGMENT  # esim models/vt4/
+
+
+def _bundle_path(lane: str, horizon: str) -> Path:
+    # lane: "lane1" / "lane2", horizon: "1h" / "6h" / "48h"
+    return KNN_BUNDLE_DIR / f"knn_{lane}_{horizon}.joblib"
+
+
+def _load_bundle(path: Path) -> dict:
+    if path.exists():
+        obj = joblib.load(path)
+        if isinstance(obj, dict):
+            return obj
+    return {}
+
+
+def update_knn_bundles_for_tms(tms: int, models_by_horizon: dict):
+    """
+    Päivittää 6 bundle-joblibia tälle TMS:lle.
+
+    Jokainen bundle on dict:
+      tmsNumber -> (speed_model, volume_model)
+    """
+    KNN_BUNDLE_DIR.mkdir(parents=True, exist_ok=True)
+
+    for horizon in ["1h", "6h", "48h"]:
+        m = models_by_horizon[horizon]
+
+        # lane1 bundle
+        p1 = _bundle_path("lane1", horizon)
+        b1 = _load_bundle(p1)
+        b1[int(tms)] = (m["l1_speed"], m["l1_vol"])
+        joblib.dump(b1, p1)
+
+        # lane2 bundle
+        p2 = _bundle_path("lane2", horizon)
+        b2 = _load_bundle(p2)
+        b2[int(tms)] = (m["l2_speed"], m["l2_vol"])
+        joblib.dump(b2, p2)
+
+
 def get_all_tms_ids() -> list[int]:
     """
     Hakee kaikki TMS-asemat DuckDB:stä.
@@ -494,6 +541,11 @@ def run_for_tms(tms_number):
             l1_speed=ms1, l1_vol=mv1,
             l2_speed=ms2, l2_vol=mv2
         )
+            # --- Tallenna KNN-mallit bundle-joblibeihin (6 tiedostoa) ---
+    if SAVE_KNN_JOBLIB_BUNDLES:
+        update_knn_bundles_for_tms(tms_number, models)
+        print("  Updated KNN bundles ->", KNN_BUNDLE_DIR)
+
 
     # Export current_state debug
     if DEBUG_TMS_EXPORT:
