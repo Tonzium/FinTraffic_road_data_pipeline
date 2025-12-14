@@ -4,7 +4,7 @@
 # Compatible with macOS, Linux, and Windows (via WSL or Git Bash).
 # Requires a C compiler (e.g., GCC).
 
-.PHONY: help up down build shell dbt-list dbt-run dbt-test dbt-docs dbt-docs-serve ingest-fintraffic ingest-weather query-warehouse
+.PHONY: help up down build shell dbt-list dbt-run dbt-test dbt-docs dbt-docs-serve ingest-fintraffic ingest-weather query-warehouse ingest dbt-deps dbt-build pipeline
 
 # Default target
 help:
@@ -28,6 +28,12 @@ help:
 	@echo "Data Ingestion:"
 	@echo "  make ingest-fintraffic  - Fetch Fintraffic data"
 	@echo "  make ingest-weather     - Fetch weather data (requires START and END dates)"
+	@echo "  make ingest             - Run main ingestion pipeline (configure params in Makefile)"
+	@echo ""
+	@echo "Complete Pipeline:"
+	@echo "  make dbt-deps        - Install dbt dependencies"
+	@echo "  make dbt-build       - Build all dbt models (run + test)"
+	@echo "  make pipeline        - Run complete pipeline: ingest -> dbt-deps -> dbt-build -> docker up -> docs"
 	@echo ""
 	@echo "Database Queries:"
 	@echo "  make query-warehouse - Query data warehouse"
@@ -108,3 +114,52 @@ conn.close()"
 # Test commands
 test-queries:
 	docker compose exec app uv run python dbt_warehouse/tests/test_queries.py
+
+# Main ingestion pipeline (customizable parameters)
+SEGMENT ?= vt4
+START_DATE ?= 2025-12-01
+END_DATE ?= 2025-12-02
+TYPES ?= lam weather forecast holidays
+FORECAST_DAYS ?= 5
+HOLIDAY_START ?= 2020
+HOLIDAY_END ?= 2025
+
+ingest:
+	uv run src/ingestor/main.py \
+		--segment $(SEGMENT) \
+		--start $(START_DATE) \
+		--end $(END_DATE) \
+		--types $(TYPES) \
+		--forecast-days $(FORECAST_DAYS) \
+		--holiday-start-year $(HOLIDAY_START) \
+		--holiday-end-year $(HOLIDAY_END)
+	@echo "✓ Data ingestion completed!"
+
+# dbt dependencies and build
+dbt-deps:
+	cd dbt_warehouse && uv run dbt deps
+	@echo "✓ dbt dependencies installed!"
+
+dbt-build:
+	uv run dbt build --project-dir dbt_warehouse --profiles-dir dbt_warehouse
+	@echo "✓ dbt models built and tested!"
+
+# Complete pipeline workflow
+pipeline: ingest dbt-deps dbt-build
+	@echo ""
+	@echo "Building and starting Docker containers..."
+	docker compose up --build -d
+	@echo ""
+	@echo "Generating dbt documentation..."
+	@sleep 5
+	docker compose exec app uv run dbt docs generate --project-dir dbt_warehouse --profiles-dir dbt_warehouse
+	@echo ""
+	@echo "=========================================="
+	@echo "✓ Pipeline completed successfully!"
+	@echo "=========================================="
+	@echo ""
+	@echo "Next steps:"
+	@echo "  1. View dbt docs: make dbt-docs-serve"
+	@echo "  2. Access Jupyter: http://localhost:8888"
+	@echo "  3. Query warehouse: make query-warehouse"
+	@echo ""
