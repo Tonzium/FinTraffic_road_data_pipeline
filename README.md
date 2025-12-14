@@ -1,140 +1,128 @@
 # Projektiopinnot 2 - Nilviäiset
 
 [Projektisuunnitelma](https://gitlab.dclabra.fi/wiki/N5ZYwOzaTMeDH_WedGqchw?view)
+[Pages](https://pages.dclabra.fi/projektiopinnot-2-nilviaeiset-1bbdff/)
 
-Tämän projektin tavoitteena on hyödyntää Fintrafficin avoimia rajapintoja liikenne- ja tiesäädatan analysointiin ja ennustamiseen. Projektin tarkoituksena on rakentaa koneoppimismalleja, jotka ennustavat liikennemääriä, ajonopeuksien laskua sekä tiepinnan liukkautta eri sääolosuhteiden vallitessa. Lisäksi tulokset esitetään interaktiivisesti Streamlit-käyttöliittymässä.
+## Koonnos
 
-Projektin data-alustaratkaisu toteutetaan DuckDB:tä ja dbt:tä hyödyntäen medaljonkiarkkitehtuurin (Bronze → Silver → Gold) periaatteiden mukaisesti. Data haetaan Fintrafficin REST-rajapinnoista erillisellä ingestion-skriptillä, ja tietovarasto ylläpidetään uv-työkalun hallinnoimassa Python-projektissa.
+Tässä projektissa hyödynnettiin Fintrafficin (Digitraffic) avoimia rajapintoja sekä Open-Meteon säädataa liikenne- ja tiesäädatan analysointiin ja ennustamiseen. Tavoitteena oli tuottaa ennusteita liikennemäärille ja ajonopeuksille (kaistakohtaisesti: Pohjoiseen = Lane 1, Etelään = Lane 2) sekä visualisoida tulokset Streamlit-käyttöliittymässä.
 
-Projekti toteutetaan ketterästi Scrum-mallin mukaisesti.
+Data haettiin ingestion-skripteillä rajapinnoista ja jalostettiin DuckDB:ssä dbt:n avulla bronze–silver–gold -kerroksiin. Gold-kerroksessa muodostettiin mallinnusvalmiit featuret, kuten sykliset aikamuuttujat (tunti/viikonpäivä/kuukausi), pyhäpäivämuuttujat sekä säästä johdetut indikaattorit (esim. liukkaus/haastavat olosuhteet). Mallinnuksessa testattiin useita menetelmiä (Ridge, XGBoost + MLForecast, KNN sekä neuroverkkopohjaisia ratkaisuja), ja malleja vertailtiin MAE- ja RMSE-metriikoilla.
 
-| Nimi             | Rooli           | Kommentit                                                                     |
-|------------------|-----------------|--------------------------------------------------------------------------------|
-| Christer Berg   | Product Owner   | Vastaa loppuraportista, hyväksyntäkriteereistä ja priorisoinnista             |
-| Toni Kiuru  | Scrum Master    | Vastaa projektinhallinnasta ja sprinttisuunnittelusta                         |
-| Heikki Untinen     | Developer       | ML-mallit, feature engineering, liikennemäärän ja liukkauden ennustaminen     |
-| Jaakko Kärsämä   | Developer       | Data pipeline (ingestion), dbt + DuckDB -mallinnus, Streamlit-käyttöliittymä  |
+Keskeiseksi rajoitteeksi nousi liikennedatan noin 48 tunnin viive, mikä vaikeuttaa aikasarjamallien käyttöä reaaliaikaisissa ennusteissa: MLForecast-tyyppiset aikasarjamallit ennustavat viimeisimmän käytettävissä olevan havainnon ajankohdasta eteenpäin, jolloin ennuste voi kohdistua menneisyyteen suhteessa nykyhetkeen. Tämän vuoksi regressiopohjaiset mallit, jotka ennustavat suoraan halutuille aikaleimoille käyttäen realistisesti tiedossa olevia exogeenisia featureita, soveltuivat paremmin tuotantotyyppiseen ennustamiseen.
 
+Projektin lopputuloksena syntyi toistettava data- ja malliputki (DuckDB + dbt + Python), useita mallivaihtoehtoja ja Streamlit-näkymä, joka esittää nykytilan sekä ennusteita valituille tieosuuksille.
 
-Projektin katsotaan onnistuneen, kun seuraavat kriteerit täyttyvät:
+  ## Käyttöohjeet
 
-1. **Tekniset kriteerit**
-   - Data on onnistuneesti yhdistetty (LAM + tiesää).
-   - DuckDB/dbt-tietomalli toimii ja on dokumentoitu.
-   - Bronze, Silver ja Gold -kerrokset ovat valmiit ja dbt test -komennon testit läpäisevät.
-   - dbt docs -dokumentaatio ja lineage voidaan generoida.
-   - Vähintään yksi ennustemalli toimii (baseline).
-   - Ennustemallien tulokset visualisoidaan Streamlitissä.
+Aja alla olevat komennot järjestyksessä. Ohje hakee datan, rakentaa DuckDB/dbt-mallin, käynnistää Docker-ympäristön ja generoi dbt-dokumentaation.
 
-2. **Toiminnalliset kriteerit**
-   - Streamlit-sovellus tarjoaa:
-     - aseman/tieosuuden valinnan
-     - ennusteen seuraavalle 60 minuutille
+```bash
+# 1) Kloonaa repositorio ja siirry projektikansioon
+git clone git@gitlab.dclabra.fi:ttm-projekti-2-ml-2025/nilviaiset/projektiopinnot-2-nilviaeiset.git
+cd projektiopinnot-2-nilviaeiset
 
-3. **Raportointikriteerit**
-   - Kirjallinen loppuraportti toimitettu.
-   - Projektisuunnitelma ja sprinttidokumentaatio ovat valmiit.
+# 2) Ingestoi data (Fintraffic/Digitraffic + Open-Meteo + kalenteri/pyhät)
+#    - --segment vt4: rajaa datan Valtatie 4 -segmenttiin
+#    - --start/--end: haun aikaväli (tuntitasoinen liikennedata + säädata)
+#    - --types: mitä lähteitä haetaan ja/tai generoidaan
+#    - --forecast-days: montako päivää säähavaintoja/ennusteita otetaan mukaan
+#    - holiday-*: pyhäpäiväfeatureiden generoinnin aikaväli
+uv run src/ingestor/main.py \
+        --segment vt4 \
+        --start 2025-12-01 \
+        --end 2025-12-02 \
+        --types lam weather forecast holidays \
+        --forecast-days 5 \
+        --holiday-start-year 2020 \
+        --holiday-end-year 2025
 
-4. **Esityskriteerit**
-   - Tiimi pystyy esittämään projektin toimivuuden ja demoamaan UI:n.
+# 3) Hae dbt:n riippuvuudet (paketit/macrot)
+cd dbt_warehouse
+uv run dbt deps
+cd ..
 
+# 4) Rakenna dbt-mallit (bronze -> silver -> gold) ja suorita testit
+#    - --project-dir: dbt-projektin sijainti
+#    - --profiles-dir: dbt-profiilit (yhteysasetukset DuckDB:hen)
+uv run dbt build --project-dir dbt_warehouse --profiles-dir dbt_warehouse
 
-   # Käyttöohjeet:
-   
-   Ingestiontools
-   
-   'fintraffic.py': 
-   ´´´
-   - Aja ingestion:
+# 5) Käynnistä Docker-ympäristö (Päivittää ennusteet koulutetuilla malleilla, avaa streamlitin)
+docker compose up --build
 
-    ´uv run src/ingestor/fintraffic.py´
+### Tee nämä eri terminaalissa, jos haluat tutkia lisää ###
+# 6) Generoi dbt-dokumentaatio (docs + lineage)
+docker compose exec app uv run dbt docs generate --project-dir dbt_warehouse --profiles-dir dbt_warehouse
 
-   - Valmiin datan pitäisi näkyä:
+# 7) Käynnistä dbt docs -palvelin (oletuksena portti 8080)
+docker compose exec app uv run dbt docs serve \
+  --project-dir dbt_warehouse \
+  --profiles-dir dbt_warehouse \
+  --host 0.0.0.0 \
+  --port 8080
 
-    ´data/bronze/lam/2025-11-16/lam_raw.json´
-    ´data/bronze/roadweather/2025-11-16/roadweather_raw.json´
-    'data/bronze/stations/2025-11-16/stations_raw.json'
-    ´´´
+## Projektin kansiorakenne
 
-    'open_meteo.py':
-    ''' 
-    - Aja ingestion:
-
-    'uv run src/ingestor/open_meteo.py --start 2024-01-01 --end 2024-01-07'
-
-    - Valmiin datan pitäisi näkyä:
-
-      'data/lake/staging/open_meteo/ingestion_dt=2025-11-16/open_meteo_raw_2024-01-01_2024-01-07.json'
-
-   # Projektin kansiorakenne(päivittyy, luonnos):
-
-project-root/  
-│  
-├── README.md  
-├── .env  
-├── .gitignore  
-├── pyproject.toml  
-├── uv.lock  
-├── Dockerfile  
-├── docker-compose.yml  
-│  
-├── data/  
-│   ├── lake/  
-│   │   └── staging/            # Bronze RAW -data (Parquet)  
-│   └── warehouse/  
-│       └── fintraffic.duckdb   # DuckDB varasto  
-│  
-├── dbt/  
-│   ├── dbt_project.yml  
-│   ├── profiles.yml (EI gitissä!)  
-│   ├── models/  
-│   │   ├── bronze/  
-│   │   │   ├── lam_raw.sql  
-│   │   │   ├── roadweather_raw.sql  
-│   │   │   └── messages_raw.sql  
-│   │   ├── silver/  
-│   │   │   ├── lam_observations.sql  
-│   │   │   ├── road_surface.sql  
-│   │   │   └── dim_station.sql  
-│   │   ├── gold/  
-│   │   │   ├── features_regression.sql  
-│   │   │   ├── features_classification.sql  
-│   │   │   ├── traffic_weather_joined.sql  
-│   │   │   └── trend_aggregates.sql  
-│   │   └── schema.yml          # dokumentaatio & testit  
-│   │  
-│   └── macros/                 # (jos tarvitset dbt-makroja)  
-│  
-├── src/  
-│   ├── ingestor/  
-│   │   ├── client.py           # API-yhteydet  
-│   │   ├── fetch_lam.py        # LAM-data  
-│   │   ├── fetch_weather.py    # tiesää-data  
-│   │   ├── fetch_messages.py   # häiriöt  
-│   │   ├── writer.py           # polars/parquet kirjoitus  
-│   │   └── fintraffic.py       # CLI (Typer)  
-│   │  
-│   ├── etl/  
-│   │   ├── update_data.sh      # dbt run/test + UI refresh  
-│   │   └── clean_staging.py    # TTL-siivous  
-│   │  
-│   ├── ml/  
-│   │   ├── baseline_regression.py  
-│   │   ├── baseline_classification.py  
-│   │   ├── model_utils.py      # scalerit, tokenizerit, yms.  
-│   │   └── evaluate.py  
-│   │  
-│   └── app/  
-│       ├── streamlit_app.py  
-│       └── components/         # custom UI-komponentit jos tarpeen  
-│  
-├── notebooks/  
-│   ├── eda.ipynb  
-│   ├── rest_tutuksi.ipynb  
-│   └── model_dev.ipynb  
-│  
-└── scripts/  
-    ├── run_ingestion.sh        # wrapper  
-    ├── run_dbt.sh  
-    ├── run_streamlit.sh  
-    └── run_all.sh              # koko pipeline  
+```text
+.
+├── __pycache__/
+│   └── …                        # Pythonin välimuistitiedostot (ei merkitystä projektilogiikalle)
+│
+├── data/
+│   ├── exports/                 # Valmiita parquet-exportteja (debug / analyysi)
+│   ├── staging/                 # Ingestorin tuottama raakadata (JSON/CSV)
+│   │   ├── lam/                 # Fintraffic LAM -liikennedata
+│   │   ├── lam_history/         # Historiallinen liikennedata
+│   │   ├── roadweather/         # Tiesäädata
+│   │   ├── weather_history/     # Historiallinen säädata (Open-Meteo)
+│   │   ├── holiday/             # Pyhäpäivät (kalenterifeaturet)
+│   │   └── vt4/                 # Segmenttikohtainen staging-data (ennusteet, sää, liikenne)
+│   └── warehouse/
+│       └── warehouse.duckdb     # DuckDB-tietokanta (dbt:n hallinnoima)
+│
+├── dbt_warehouse/               # dbt-projekti (bronze → silver → gold)
+│   ├── models/
+│   │   ├── bronze/              # Raakadatan lataus DuckDB:hen
+│   │   ├── silver/              # Puhdistus + yhdistely (liikenne + sää)
+│   │   └── gold/                # Mallinnusvalmis data (featuret, lane1/lane2)
+│   ├── analyses/
+│   │   └── vt4/                 # Mallien ennusteet (parquetit Streamlitille)
+│   ├── tests/                   # dbt-testit (SQL ja sarakevalidoinnit)
+│   └── target/                  # dbt:n generoimat artefaktit ja docs
+│
+├── docs/                        # Projektidokumentaatio (raportit, kuvat, mkdocs)
+│
+├── models/
+│   └── vt4/                     # Koulutetut mallit (.joblib)
+│       ├── speed_model_*.joblib # Ridge / baseline-mallit (lane1/lane2)
+│       ├── volume_model_*.joblib
+│       ├── xgboost_*            # XGBoost / MLForecast -mallit
+│       └── knn_lane*_*.joblib   # KNN-mallit (1h / 6h / 48h)
+│
+├── neural_solution/             # Neuroverkkomallit (LSTM, Transformer)
+│   ├── train_*.py               # Mallien koulutus
+│   ├── evaluate_*.py            # Evaluointi ja metriikat
+│   ├── models/                  # Tallennetut NN-mallit
+│   └── predictions/             # NN-ennusteet (parquet)
+│
+├── notebooks/                   # EDA, mallikokeilut ja kehitysskriptit
+│
+├── pages/                       # Streamlit multi-page -näkymät
+│
+├── src/
+│   ├── ingestor/                # Datan haku rajapinnoista
+│   │   ├── main.py              # Ingestion CLI-entrypoint
+│   │   ├── fintraffichistory.py # LAM-liikenteen historiadata
+│   │   ├── fintrafficstations.py# LAM-asemien metadata
+│   │   ├── weather_history1.py  # Historiallinen säädata
+│   │   ├── weather_forecast.py  # Sääennusteet
+│   │   └── holidays.py          # Pyhäpäiväfeaturet
+│   └── modeldriver/
+│       ├── modeldriver.py       # Ennusteiden ajo valmiilla malleilla
+│       └── scheduler.py         # Ajastettu ennustepipeline
+│
+├── streamlit_app.py             # Streamlit UI (lukee analyses/vt4/*.parquet)
+├── docker-compose.yml           # Docker-palveluiden käynnistys
+├── Dockerfile                   # Sovellusympäristön määrittely
+├── pyproject.toml               # Python-projektin riippuvuudet
+└── README.md                    # Projektin päädokumentaatio
