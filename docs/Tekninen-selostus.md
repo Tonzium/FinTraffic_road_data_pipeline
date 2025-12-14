@@ -157,7 +157,7 @@ Asemien liikennemäärä ja keskinopeus korrelaatio heatmap
 ## 5. Arkkitehtuuri
 
 Projektiarkkitehtuurin luonnos:
-![Arkkitehtuuri](images/versio2.png)
+![Arkkitehtuuri](images/versio3.png)
 
 Projekti käyttää **medallion-arkkitehtuuria** (Pronssi → Hopea → Kulta), joka on yleinen tietovarastoarkkitehtuuri datan käsittelyyn ja koneoppimiseen. Tietokantana käytetään **DuckDB:tä** ja tietovaraston hallintaan **dbt (data build tool)** -työkalua.
 
@@ -378,6 +378,18 @@ Datassa olisi hyvä olla toistuvia tapahtumia, jotka helpottavat konetta oppimaa
 Datassa olisi hyvä olla datapisteitä, jotka antavat jotakin kontekstia maailmasta, kuten onko viikonloppu kun ihmiset liikkuvat eri tavalla eri syistä vai onko arkipäivä kun kaikilla on kiire töihin. Toisaalta on merkitsevää onko talvi vai kesä, pimeä vai valoisaa.
 
 Muutamia pointteja, joita on hyvä ottaa huomioon aikasarja datan käsittelyssä. On hyvä valita tarkasteltava aikajakso. Mikäli miltä tahansa aikajaksolta puuttuu data, pitäisi se datapiste tallentaa. Datan täydentämiseen pitää valita tilanteeseen sopiva menetelmä. Aikaleimoissa ei sallita duplikaatteja.
+
+#### 6.1 Neuroverkot
+
+Liikenne-ennustusjärjestelmämme hyödyntää kahta toisiinsa kytkettyä neuroverkkomallia: LSTM-mallia liikennemäärän (volyymin) ennustamiseen ja Transformer-mallia keskinopeuden ennustamiseen. Tämä "ketjutettu ennustusmalli" kuvastaa todellisen maailman riippuvuuksia, joissa ajonopeus riippuu merkittävästi ajoneuvojen määrästä tiellä.
+
+Järjestelmä toimii seuraavasti:
+1.  LSTM-malli ennustaa ensin tulevan tunnin liikennemäärän perustuen menneeseen dataan ja sääennusteeseen.
+2.  Tämä ennustettu liikennemäärä syötetään sitten Transformer-malliin yhdessä muiden syötteiden kanssa.
+3.  Transformer-malli ennustaa seuraavan tunnin keskinopeuden, ottaen huomioon juuri ennustetun liikennemäärän.
+4.  Tämä sykli toistetaan tunnilta toiselle, rakentaen näin ennusteen koko ennustushorisontille (esim. 16 päivää).
+
+![Neural_solution_system](images/neural_solution_system.png)
 
 ---
 
