@@ -157,12 +157,12 @@ st.header("📈 Suorituskykymittarit")
 col1, col2, col3, col4 = st.columns(4)
 
 with col1:
-    mae = df_filtered['mae'].iloc[0] if len(df_filtered) > 0 else 0
+    mae = df_filtered['mae'].mean() if len(df_filtered) > 0 else 0
     unit = "km/h" if selected_eval['target'] == "Nopeus" else "ajoneuvoa"
     st.metric("Keskimääräinen virhe (MAE)", f"{mae:.2f} {unit}")
 
 with col2:
-    rmse = df_filtered['rmse'].iloc[0] if len(df_filtered) > 0 else 0
+    rmse = df_filtered['rmse'].mean() if len(df_filtered) > 0 else 0
     st.metric("Neliöllinen keskivirhe (RMSE)", f"{rmse:.2f} {unit}")
 
 with col3:
