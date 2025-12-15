@@ -15,8 +15,17 @@ Projektin lopputuloksena syntyi toistettava data- ja malliputki (DuckDB + dbt + 
 
   ## Käyttöohjeet
 
-Aja alla olevat komennot järjestyksessä. Ohje hakee datan, rakentaa DuckDB/dbt-mallin, käynnistää Docker-ympäristön ja generoi dbt-dokumentaation.
+Aja alla olevat komennot järjestyksessä. Vaihtoehtoja on kaksi! Ohje hakee datan, rakentaa DuckDB/dbt-mallin, käynnistää Docker-ympäristön ja generoi dbt-dokumentaation.
+ps. muista käynnistää docker desktop
 
+Vaihtoehto 1:
+```bash
+git clone git@gitlab.dclabra.fi:ttm-projekti-2-ml-2025/nilviaiset/projektiopinnot-2-nilviaeiset.git
+cd projektiopinnot-2-nilviaeiset
+make pipeline
+```
+
+Vaihtoehto 2:
 ```bash
 # 1) Kloonaa repositorio ja siirry projektikansioon
 git clone git@gitlab.dclabra.fi:ttm-projekti-2-ml-2025/nilviaiset/projektiopinnot-2-nilviaeiset.git
