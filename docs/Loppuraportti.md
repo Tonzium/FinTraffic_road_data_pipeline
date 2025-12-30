@@ -4,11 +4,23 @@
 [TOC]
 
 ---
+## Linkit
+
+[Ryhmäblogi](https://gitlab.dclabra.fi/wiki/0ycXuCyxQoW7alIlXTf9Pg?view)
 
 [Clockify](https://app.clockify.me/dashboard)
+
+[Linkkejä sivu](https://gitlab.dclabra.fi/wiki/FWWuz3EFQSqpz7uk7VzKlw?both)
+
 [Projektisuunnitelma](https://gitlab.dclabra.fi/wiki/N5ZYwOzaTMeDH_WedGqchw?view)
+
 [Gitlab](https://gitlab.dclabra.fi/ttm-projekti-2-ml-2025/nilviaiset)
+
 [Pages](https://pages.dclabra.fi/projektiopinnot-2-nilviaeiset-1bbdff/)
+
+[Loppuraportti](https://gitlab.dclabra.fi/wiki/0PP7DelxS-arQA_PAqCkYQ)
+
+---
 
 ## 1. Johdanto 
 
@@ -105,6 +117,7 @@
 ## 3. Data-aineisto
 
 https://www.digitraffic.fi/tieliikenne/lam/
+
 https://open-meteo.com/en/docs
 
 
