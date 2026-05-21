@@ -1,5 +1,20 @@
 # Projektiopinnot 2 - Nilviäiset
 
+Tämän projektin tavoitteena on hyödyntää Fintrafficin avoimia rajapintoja liikenne- ja tiesäädatan analysointiin ja ennustamiseen. Projektin tarkoituksena on rakentaa koneoppimismalleja, jotka ennustavat liikennemääriä, ajonopeuksien laskua sekä tiepinnan liukkautta eri sääolosuhteiden vallitessa. Lisäksi tulokset esitetään interaktiivisesti Streamlit-käyttöliittymässä.
+
+Projektin data-alustaratkaisu toteutetaan DuckDB:tä ja dbt:tä hyödyntäen medaljonkiarkkitehtuurin (Bronze → Silver → Gold) periaatteiden mukaisesti. Data haetaan Fintrafficin REST-rajapinnoista erillisellä ingestion-skriptillä, ja tietovarasto ylläpidetään uv-työkalun hallinnoimassa Python-projektissa.
+
+Projekti toteutettiin **Scrum**-viitekehyksen mukaisesti.
+
+## Tiimin jäsenet
+
+[Christer Berg]() -	Product Owner / developer
+[Toni Kiuru](https://github.com/Tonzium) -	Scrum Master	/ developer
+[Heikki Untinen]() -	developer
+[Jaakko Kärsämä]() -	developer
+
+## Projektisuunnitelma
+
 [Projektisuunnitelma](https://gitlab.dclabra.fi/wiki/N5ZYwOzaTMeDH_WedGqchw?view)
 [Pages](https://pages.dclabra.fi/projektiopinnot-2-nilviaeiset-1bbdff/)
 
