@@ -8,10 +8,10 @@ Projekti toteutettiin **Scrum**-viitekehyksen mukaisesti.
 
 ## Tiimin jäsenet
 
-[Christer Berg]() -	Product Owner / developer
-[Toni Kiuru](https://github.com/Tonzium) -	Scrum Master	/ developer
-[Heikki Untinen]() -	developer
-[Jaakko Kärsämä]() -	developer
+[Christer Berg]() -	Product Owner / developer  
+[Toni Kiuru](https://github.com/Tonzium) -	Scrum Master	/ developer  
+[Heikki Untinen]() -	developer  
+[Jaakko Kärsämä]() -	developer  
 
 ## Projektisuunnitelma
 
